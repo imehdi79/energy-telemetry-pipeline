@@ -1,0 +1,24 @@
+# Everything the images need is copied by name; this list keeps the build context small.
+.git
+.github
+**/node_modules
+**/dist
+**/dist-demo
+**/coverage
+**/playwright-report
+**/test-results
+**/*.tsbuildinfo
+**/.venv
+**/__pycache__
+**/*.egg-info
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.terraform
+**/*.tfstate*
+.env
+.env.*
+deploy
+docs
+out
+tmp

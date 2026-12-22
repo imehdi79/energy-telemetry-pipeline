@@ -1,0 +1,29 @@
+# For the k3d cluster in GitHub Actions: images that were built in the job, small volumes, and every
+# optional part that can be proven there.
+image:
+  registry: docker.io/library
+  tag: ci
+  pullPolicy: Never
+
+mosquitto:
+  persistence: { size: 256Mi }
+kafka:
+  persistence: { size: 1Gi }
+timescaledb:
+  persistence: { size: 1Gi }
+observability:
+  prometheus:
+    scrapeInterval: 5s
+    persistence: { size: 512Mi }
+
+ingest:
+  replicas: 2
+writer:
+  replicas: 2
+
+ingress:
+  enabled: true
+  host: telemetry.localhost
+
+networkPolicy:
+  enabled: true

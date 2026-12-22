@@ -1,0 +1,56 @@
+{{- $ctx := dict "root" . "component" "dashboard" }}
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  type: {{ .Values.dashboard.service.type }}
+  selector:
+    {{- include "telemetry.selector" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      {{- if and (eq .Values.dashboard.service.type "NodePort") .Values.dashboard.service.nodePort }}
+      nodePort: {{ .Values.dashboard.service.nodePort }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  replicas: {{ .Values.dashboard.replicas }}
+  selector:
+    matchLabels:
+      {{- include "telemetry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "telemetry.podDefaults" (dict "root" . "uid" 101) | nindent 6 }}
+      containers:
+        - name: dashboard
+          {{- include "telemetry.image" (dict "root" . "repository" "dashboard") | nindent 10 }}
+          env:
+            - { name: API_UPSTREAM, value: "http://{{ include "telemetry.fullname" . }}-api:4000" }
+          ports:
+            - { name: http, containerPort: 8080 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.dashboard.resources | nindent 12 }}
+          {{- include "telemetry.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            # The start script of the image writes the config with the API address here.
+            - { name: config, mountPath: /etc/nginx/conf.d }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: config, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }

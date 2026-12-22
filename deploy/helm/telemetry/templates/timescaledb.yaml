@@ -1,0 +1,77 @@
+{{- if .Values.timescaledb.enabled }}
+{{- $ctx := dict "root" . "component" "timescaledb" }}
+{{- $ready := "exec: { command: [pg_isready, -h, 127.0.0.1, -U, telemetry, -d, telemetry] }" }}
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "telemetry.selector" $ctx | nindent 4 }}
+  ports:
+    - { name: postgres, port: 5432, targetPort: postgres }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  replicas: 1
+  serviceName: {{ include "telemetry.name" $ctx }}
+  selector:
+    matchLabels:
+      {{- include "telemetry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry.labels" $ctx | nindent 8 }}
+    spec:
+      # The id of the postgres user in the Alpine image.
+      {{- include "telemetry.podDefaults" (dict "root" . "uid" 70) | nindent 6 }}
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: timescaledb
+          image: {{ .Values.timescaledb.image }}
+          env:
+            - { name: POSTGRES_USER, value: telemetry }
+            - { name: POSTGRES_DB, value: telemetry }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "telemetry.secretName" . }}, key: postgres-password }
+            # A directory below the mount: initdb wants an empty directory with its own permissions.
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+            - { name: TIMESCALEDB_TELEMETRY, value: "off" }
+          ports:
+            - { name: postgres, containerPort: 5432 }
+          # Over TCP: during the first start the server listens on its socket only and then restarts.
+          startupProbe:
+            {{ $ready }}
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 90
+          livenessProbe:
+            {{ $ready }}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            {{ $ready }}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml .Values.timescaledb.resources | nindent 12 }}
+          {{- include "telemetry.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+            - { name: shm, mountPath: /dev/shm }
+      volumes:
+        - { name: run, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+        # Parallel queries need more shared memory than the 64 MB a container gets by default.
+        - { name: shm, emptyDir: { medium: Memory, sizeLimit: 128Mi } }
+  volumeClaimTemplates:
+    {{- include "telemetry.dataClaim" .Values.timescaledb.persistence | nindent 4 }}
+{{- end }}

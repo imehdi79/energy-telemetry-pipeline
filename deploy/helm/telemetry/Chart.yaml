@@ -1,0 +1,12 @@
+apiVersion: v2
+name: telemetry
+description: 'Telemetry pipeline for energy devices: MQTT to Kafka to TimescaleDB, with an API and a dashboard.'
+type: application
+version: 1.0.0
+appVersion: 1.0.0
+kubeVersion: '>=1.28.0-0'
+home: https://github.com/imehdi79/energy-telemetry-pipeline
+sources: [https://github.com/imehdi79/energy-telemetry-pipeline]
+maintainers:
+  - name: Mehdi Rezaei
+    url: https://github.com/imehdi79

@@ -1,0 +1,102 @@
+{{- if .Values.observability.enabled }}
+{{- $ctx := dict "root" . "component" "grafana" }}
+{{- $grafana := .Values.observability.grafana }}
+{{- $interval := .Values.observability.prometheus.scrapeInterval }}
+{{- $dashboard := .Files.Get "files/dashboard.json" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+data:
+  datasources.yml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://{{ include "telemetry.fullname" . }}-prometheus:9090
+        isDefault: true
+        jsonData: { timeInterval: {{ $interval }} }
+  dashboards.yml: |
+    apiVersion: 1
+    providers:
+      - name: pipeline
+        type: file
+        allowUiUpdates: false
+        options: { path: /etc/grafana/dashboards }
+  pipeline.json: |
+    {{- $dashboard | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  selector:
+    {{- include "telemetry.selector" $ctx | nindent 4 }}
+  ports:
+    - { name: http, port: 3000, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "telemetry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry.labels" $ctx | nindent 8 }}
+      annotations:
+        # Files mounted with subPath do not change in a running pod.
+        checksum/config: {{ printf "%s %s" $dashboard $interval | sha256sum }}
+    spec:
+      {{- include "telemetry.podDefaults" (dict "root" . "uid" 472) | nindent 6 }}
+      containers:
+        - name: grafana
+          image: {{ $grafana.image }}
+          env:
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "telemetry.secretName" . }}, key: grafana-admin-password }
+            - { name: GF_AUTH_ANONYMOUS_ENABLED, value: {{ $grafana.anonymousViewer | quote }} }
+            - { name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Viewer }
+            - { name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /etc/grafana/dashboards/pipeline.json }
+            - { name: GF_ANALYTICS_REPORTING_ENABLED, value: "false" }
+            - { name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false" }
+            - { name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false" }
+            # Grafana would otherwise download plugins at every start.
+            - { name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true" }
+          ports:
+            - { name: http, containerPort: 3000 }
+          startupProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 2
+            failureThreshold: 90
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml $grafana.resources | nindent 12 }}
+          {{- include "telemetry.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/grafana/provisioning/datasources/datasources.yml, subPath: datasources.yml }
+            - { name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yml, subPath: dashboards.yml }
+            - { name: config, mountPath: /etc/grafana/dashboards/pipeline.json, subPath: pipeline.json }
+            # No volume claim: everything worth keeping comes from this chart.
+            - { name: data, mountPath: /var/lib/grafana }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap: { name: {{ include "telemetry.name" $ctx }} }
+        - { name: data, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+{{- end }}

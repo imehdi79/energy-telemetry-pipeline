@@ -1,0 +1,5 @@
+# cp existing-server.tfvars.example terraform.tfvars
+host           = "telemetry.example.com"
+image_tag      = "1.0.0"
+kubeconfig     = "~/.kube/config"
+cluster_issuer = "letsencrypt"

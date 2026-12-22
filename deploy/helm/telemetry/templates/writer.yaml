@@ -1,0 +1,68 @@
+{{- $ctx := dict "root" . "component" "writer" }}
+{{- $scaling := .Values.writer.autoscaling }}
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "telemetry.selector" $ctx | nindent 4 }}
+  ports:
+    - { name: http, port: 4002, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  {{- if not $scaling.enabled }}
+  replicas: {{ .Values.writer.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "telemetry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "telemetry.podDefaults" (dict "root" . "uid" 1000) | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        {{- include "telemetry.migrate" . | nindent 8 }}
+      containers:
+        - name: writer
+          {{- include "telemetry.image" (dict "root" . "repository" "pipeline") | nindent 10 }}
+          args: [writer]
+          env:
+            {{- include "telemetry.commonEnv" (dict "root" . "port" 4002) | nindent 12 }}
+            - { name: KAFKA_BROKERS, value: {{ include "telemetry.kafkaBrokers" . | quote }} }
+            - { name: WRITER_BATCH_SIZE, value: {{ .Values.writer.batchSize | quote }} }
+            {{- include "telemetry.databaseEnv" . | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 4002 }
+          {{- include "telemetry.httpProbes" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.writer.resources | nindent 12 }}
+          {{- include "telemetry.containerSecurity" . | nindent 10 }}
+{{- if $scaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ include "telemetry.name" $ctx }} }
+  minReplicas: {{ $scaling.minReplicas }}
+  maxReplicas: {{ $scaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ $scaling.targetCPUUtilizationPercentage }} }
+  behavior:
+    # Every change of the replica count makes the consumer group rebalance, so scale down slowly.
+    scaleDown: { stabilizationWindowSeconds: 600 }
+{{- end }}

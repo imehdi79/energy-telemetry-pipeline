@@ -1,0 +1,139 @@
+# promtool test rules deploy/observability/alerts.test.yml
+rule_files: [../helm/telemetry/files/alerts.yml]
+evaluation_interval: 15s
+
+tests:
+  - name: a healthy pipeline raises nothing
+    interval: 15s
+    input_series:
+      - { series: 'up{job="ingest", instance="a"}', values: '1x80' }
+      - { series: 'up{job="writer", instance="b"}', values: '1x80' }
+      - { series: 'up{job="anomaly", instance="c"}', values: '1x80' }
+      - { series: 'up{job="api", instance="d"}', values: '1x80' }
+      - { series: 'ingest_mqtt_connected{instance="a"}', values: '1x80' }
+      - { series: 'ingest_messages_total{channel="readings", result="accepted"}', values: '0+1000x80' }
+      - { series: 'ingest_messages_total{channel="readings", result="rejected"}', values: '0+10x80' }
+      - { series: 'ingest_dead_letters_total{reason="invalid_json"}', values: '0+10x80' }
+      - { series: 'writer_readings_stored_total', values: '0+3000x80' }
+      - { series: 'anomaly_readings_processed_total', values: '0+3000x80' }
+      - { series: 'writer_consumer_lag{topic="telemetry.readings.v1", partition="0"}', values: '100x80' }
+      - { series: 'writer_end_to_end_latency_seconds_bucket{le="0.5"}', values: '0+3000x80' }
+      - { series: 'writer_end_to_end_latency_seconds_bucket{le="+Inf"}', values: '0+3000x80' }
+    alert_rule_test:
+      - { eval_time: 20m, alertname: ServiceDown }
+      - { eval_time: 20m, alertname: MqttDisconnected }
+      - { eval_time: 20m, alertname: NoReadingsStored }
+      - { eval_time: 20m, alertname: ConsumerLagGrowing }
+      - { eval_time: 20m, alertname: DeadLetterRateHigh }
+      - { eval_time: 20m, alertname: EndToEndLatencyHigh }
+      - { eval_time: 20m, alertname: AnomalyDetectionStalled }
+
+  - name: a service that disappears, and one that stops answering
+    interval: 15s
+    input_series:
+      - { series: 'up{job="ingest", instance="a"}', values: '1x80' }
+      - { series: 'up{job="anomaly", instance="c"}', values: '1x80' }
+      # The series ends, as it does when the pod is gone.
+      - { series: 'up{job="writer", instance="b"}', values: '1x20 stale' }
+      # One of two instances is enough for the service to be up.
+      - { series: 'up{job="api", instance="d"}', values: '1x20 0x60' }
+      - { series: 'up{job="api", instance="e"}', values: '1x40 0x40' }
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: writer }
+            exp_annotations:
+              summary: No instance of writer answers
+              description: Prometheus has not reached any instance of writer for a minute.
+      - eval_time: 15m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: writer }
+            exp_annotations:
+              summary: No instance of writer answers
+              description: Prometheus has not reached any instance of writer for a minute.
+          - exp_labels: { severity: critical, job: api }
+            exp_annotations:
+              summary: No instance of api answers
+              description: Prometheus has not reached any instance of api for a minute.
+
+  - name: the broker is unreachable and nothing is stored
+    interval: 15s
+    input_series:
+      - { series: 'ingest_mqtt_connected{instance="a"}', values: '1x20 0x40' }
+      - { series: 'writer_readings_stored_total', values: '0+3000x20 60000x40' }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: NoReadingsStored }
+      - eval_time: 10m
+        alertname: MqttDisconnected
+        exp_alerts:
+          - exp_labels: { severity: critical, instance: a }
+            exp_annotations:
+              summary: a has no MQTT connection
+              description: Messages wait in the broker until ingest is connected again.
+      - eval_time: 10m
+        alertname: NoReadingsStored
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: No reading was stored in the last 2 minutes
+              description: >-
+                The writer runs but stores nothing. Check the broker, ingest, and the writer's retries against
+                the database.
+
+  - name: lag that grows raises an alert, lag that shrinks does not
+    interval: 15s
+    input_series:
+      # Two writers report partition 0 during a rebalance; it must count once.
+      - { series: 'writer_consumer_lag{partition="0", instance="a"}', values: '0+200x60 12000-300x40' }
+      - { series: 'writer_consumer_lag{partition="0", instance="b"}', values: '0+200x60 12000-300x40' }
+    promql_expr_test:
+      - expr: telemetry:consumer_lag:sum
+        eval_time: 15m
+        exp_samples: [{ labels: 'telemetry:consumer_lag:sum', value: 12000 }]
+    alert_rule_test:
+      - { eval_time: 5m, alertname: ConsumerLagGrowing }
+      - eval_time: 15m
+        alertname: ConsumerLagGrowing
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 'The writer falls behind: 12k records waiting'
+              description: Add writer replicas (up to 6, one per partition) or look for a slow database.
+      - { eval_time: 19m, alertname: ConsumerLagGrowing }
+
+  - name: rejected messages, slow storage and a stalled detector
+    interval: 15s
+    input_series:
+      - { series: 'ingest_messages_total{channel="readings", result="accepted"}', values: '0+900x60' }
+      - { series: 'ingest_messages_total{channel="readings", result="rejected"}', values: '0+100x60' }
+      - { series: 'ingest_dead_letters_total{reason="schema_mismatch"}', values: '0+100x60' }
+      - { series: 'writer_end_to_end_latency_seconds_bucket{le="5"}', values: '0x60' }
+      - { series: 'writer_end_to_end_latency_seconds_bucket{le="10"}', values: '0+100x60' }
+      - { series: 'writer_end_to_end_latency_seconds_bucket{le="+Inf"}', values: '0+100x60' }
+      - { series: 'writer_readings_stored_total', values: '0+100x60' }
+      - { series: 'anomaly_readings_processed_total', values: '500x60' }
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: DeadLetterRateHigh
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 10% of the messages are rejected
+              description: >-
+                Look at the reason label of ingest_dead_letters_total. A new firmware version often explains it.
+      - eval_time: 14m
+        alertname: EndToEndLatencyHigh
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 95th percentile from device to database is 9.75s
+              description: Compare the consumer lag with the batch duration to find the slow part.
+      - eval_time: 14m
+        alertname: AnomalyDetectionStalled
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: Readings arrive but the anomaly service processes none
+              description: The writer stores readings, so Kafka works. Check the logs of the anomaly service.

@@ -1,0 +1,19 @@
+# Prometheus for docker compose. The Helm chart has its own scrape config, with the same job names, and
+# both use the same alert rules: deploy/helm/telemetry/files/alerts.yml.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+rule_files: [/etc/prometheus/alerts.yml]
+
+scrape_configs:
+  - job_name: ingest
+    static_configs: [{ targets: ['ingest:4001'] }]
+  - job_name: writer
+    static_configs: [{ targets: ['writer:4002'] }]
+  - job_name: anomaly
+    static_configs: [{ targets: ['anomaly:4003'] }]
+  - job_name: api
+    static_configs: [{ targets: ['api:4000'] }]
+  - job_name: simulator
+    static_configs: [{ targets: ['simulator:4004'] }]

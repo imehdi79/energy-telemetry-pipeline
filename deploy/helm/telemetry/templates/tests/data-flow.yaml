@@ -1,0 +1,61 @@
+{{- /* `helm test`: readings pass through every stage, and the dashboard reaches the API. */}}
+{{- $ctx := dict "root" . "component" "test" }}
+apiVersion: v1
+kind: Pod
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  {{- include "telemetry.podDefaults" (dict "root" . "uid" 1000) | nindent 2 }}
+  containers:
+    - name: test
+      {{- include "telemetry.image" (dict "root" . "repository" "pipeline") | nindent 6 }}
+      command:
+        - node
+        - --input-type=module
+        - -e
+        - |
+          const base = 'http://{{ include "telemetry.fullname" . }}';
+          const get = async (path) => {
+            const response = await fetch(base + path, { signal: AbortSignal.timeout(5000) });
+            if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+            return response;
+          };
+          const until = async (name, check) => {
+            let reason;
+            for (let attempt = 0; attempt < 30; attempt++) {
+              try {
+                if (await check()) return console.log(`ok: ${name}`);
+                reason = 'not yet true';
+              } catch (error) {
+                reason = error.message;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 2000));
+            }
+            console.error(`failed: ${name}: ${reason}`);
+            process.exit(1);
+          };
+          await until('the API is ready', () => get('-api:4000/health/ready'));
+          await until('the dashboard serves the page', () => get('-dashboard/'));
+          {{- if .Values.simulator.enabled }}
+          await until('readings are stored', async () => {
+            const status = await (await get('-dashboard/api/pipeline')).json();
+            return status.readingsStored > 0;
+          });
+          await until('devices are listed', async () => (await (await get('-dashboard/api/devices')).json()).length > 0);
+          {{- end }}
+          {{- if .Values.observability.enabled }}
+          await until('Prometheus scrapes every service', async () => {
+            const query = encodeURIComponent('count(count by (job) (up == 1))');
+            const { data } = await (await get(`-prometheus:9090/api/v1/query?query=${query}`)).json();
+            return Number(data.result[0]?.value[1]) === {{ ternary 5 4 .Values.simulator.enabled }};
+          });
+          await until('Grafana answers', () => get('-grafana:3000/api/health'));
+          {{- end }}
+      resources:
+        requests: { cpu: 10m, memory: 48Mi }
+        limits: { memory: 128Mi }
+      {{- include "telemetry.containerSecurity" . | nindent 6 }}

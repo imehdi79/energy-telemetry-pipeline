@@ -1,0 +1,4 @@
+# Values for the chart that belong to this deployment only. See deploy/helm/telemetry/values.yaml for all
+# of them; the defaults there already fit a server with 4 GB.
+simulator:
+  enabled: true

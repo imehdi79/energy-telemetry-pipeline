@@ -1,0 +1,23 @@
+{{- /*
+Only for services with more than one replica. With a single one, a budget would either allow the eviction
+anyway or block every drain of the node.
+*/}}
+{{- $replicas := dict "ingest" .Values.ingest.replicas "writer" .Values.writer.replicas "api" .Values.api.replicas "anomaly" .Values.anomaly.replicas "dashboard" .Values.dashboard.replicas }}
+{{- if .Values.writer.autoscaling.enabled }}
+{{- $_ := set $replicas "writer" .Values.writer.autoscaling.minReplicas }}
+{{- end }}
+{{- range $component, $count := $replicas }}
+{{- if gt (int $count) 1 }}
+{{- $ctx := dict "root" $ "component" $component }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "telemetry.selector" $ctx | nindent 6 }}
+{{- end }}
+{{- end }}

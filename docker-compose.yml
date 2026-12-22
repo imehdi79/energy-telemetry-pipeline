@@ -1,0 +1,257 @@
+name: energy-telemetry
+
+# Limits add up to about 5 GB, so the stack fits on a machine with 7 GB.
+
+x-pipeline: &pipeline
+  image: energy-telemetry-pipeline:local
+  restart: unless-stopped
+
+x-env: &env
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  KAFKA_BROKERS: kafka:9092
+  MQTT_URL: mqtt://mosquitto:1883
+  DATABASE_URL: postgres://telemetry:${POSTGRES_PASSWORD:-telemetry}@timescaledb:5432/telemetry
+
+x-node-healthcheck: &node-healthcheck
+  test:
+    - CMD
+    - node
+    - -e
+    - 'fetch(`http://127.0.0.1:$${process.env.HTTP_PORT}/health/ready`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))'
+  interval: 10s
+  # The services give their own checks 4 seconds.
+  timeout: 5s
+  retries: 6
+  start_period: 60s
+  start_interval: 2s
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0.22
+    restart: unless-stopped
+    ports: ['127.0.0.1:1883:1883']
+    volumes:
+      - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-data:/mosquitto/data
+    healthcheck:
+      test: ['CMD', 'mosquitto_pub', '-h', '127.0.0.1', '-t', 'health', '-m', 'ok', '-q', '1']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+      start_interval: 1s
+    mem_limit: 256m
+
+  kafka:
+    image: apache/kafka:4.1.0
+    restart: unless-stopped
+    ports: ['127.0.0.1:9094:9094']
+    environment:
+      CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # Containers use kafka:9092; programs on the host use localhost:9094.
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # migrate creates the topics; a typo in a topic name should fail instead of creating a new one.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms384m -Xmx384m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      # Every run starts a JVM, so it runs often only while the broker starts.
+      test:
+        - CMD-SHELL
+        - KAFKA_HEAP_OPTS=-Xmx64m /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 90s
+      start_interval: 3s
+    mem_limit: 1g
+
+  timescaledb:
+    image: timescale/timescaledb:2.22.1-pg17
+    restart: unless-stopped
+    ports: ['127.0.0.1:5432:5432']
+    environment:
+      POSTGRES_USER: telemetry
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-telemetry}
+      POSTGRES_DB: telemetry
+      TIMESCALEDB_TELEMETRY: 'off'
+    volumes:
+      - timescaledb-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: during the first start the server listens on the socket only and then restarts.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'telemetry', '-d', 'telemetry']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 60s
+      start_interval: 1s
+    shm_size: 256m
+    mem_limit: 1g
+
+  migrate:
+    <<: *pipeline
+    # The other pipeline services run the same image, so it is built once, here.
+    build:
+      context: .
+      dockerfile: docker/pipeline.Dockerfile
+    command: [migrate]
+    restart: 'no'
+    environment: *env
+    depends_on:
+      kafka: { condition: service_healthy }
+      timescaledb: { condition: service_healthy }
+    mem_limit: 256m
+
+  ingest:
+    <<: *pipeline
+    command: [ingest]
+    environment:
+      <<: *env
+      HTTP_PORT: 4001
+      # The broker keeps the session of this id, so it must stay the same over restarts.
+      MQTT_CLIENT_ID: ingest-0
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      mosquitto: { condition: service_healthy }
+    healthcheck: *node-healthcheck
+    stop_grace_period: 30s
+    mem_limit: 384m
+
+  writer:
+    <<: *pipeline
+    command: [writer]
+    environment:
+      <<: *env
+      HTTP_PORT: 4002
+      WRITER_BATCH_SIZE: ${WRITER_BATCH_SIZE:-1000}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck: *node-healthcheck
+    stop_grace_period: 30s
+    mem_limit: 384m
+
+  api:
+    <<: *pipeline
+    command: [api]
+    environment:
+      <<: *env
+      HTTP_PORT: 4000
+    ports: ['127.0.0.1:4000:4000']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck: *node-healthcheck
+    stop_grace_period: 30s
+    mem_limit: 384m
+
+  anomaly:
+    image: energy-telemetry-anomaly:local
+    build:
+      context: .
+      dockerfile: docker/anomaly.Dockerfile
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      KAFKA_BROKERS: kafka:9092
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    stop_grace_period: 30s
+    mem_limit: 384m
+
+  simulator:
+    image: energy-telemetry-simulator:local
+    build:
+      context: .
+      dockerfile: docker/simulator.Dockerfile
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      MQTT_URL: mqtt://mosquitto:1883
+    depends_on:
+      mosquitto: { condition: service_healthy }
+      # Not needed to publish, but without a subscriber the broker drops what the devices send.
+      ingest: { condition: service_healthy }
+    mem_limit: 256m
+
+  dashboard:
+    image: energy-telemetry-dashboard:local
+    build:
+      context: .
+      dockerfile: docker/dashboard.Dockerfile
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: http://api:4000
+    ports: ['127.0.0.1:8080:8080']
+    depends_on:
+      api: { condition: service_healthy }
+    mem_limit: 64m
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports: ['127.0.0.1:9090:9090']
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/helm/telemetry/files/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:9090/-/ready']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+      start_interval: 1s
+    mem_limit: 384m
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/pipeline.json
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      # Grafana would otherwise download plugins at every start.
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+    ports: ['127.0.0.1:3000:3000']
+    volumes:
+      - ./deploy/observability/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./deploy/observability/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./deploy/helm/telemetry/files/dashboard.json:/var/lib/grafana/dashboards/pipeline.json:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prometheus: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/api/health']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 60s
+      start_interval: 2s
+    mem_limit: 384m
+
+volumes:
+  mosquitto-data:
+  kafka-data:
+  timescaledb-data:
+  prometheus-data:
+  grafana-data:

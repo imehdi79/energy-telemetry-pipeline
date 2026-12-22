@@ -1,0 +1,41 @@
+{{- $ctx := dict "root" . "component" "anomaly" }}
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "telemetry.selector" $ctx | nindent 4 }}
+  ports:
+    - { name: http, port: 4003, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  replicas: {{ .Values.anomaly.replicas }}
+  selector:
+    matchLabels:
+      {{- include "telemetry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "telemetry.podDefaults" (dict "root" . "uid" 1000) | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: anomaly
+          {{- include "telemetry.image" (dict "root" . "repository" "anomaly") | nindent 10 }}
+          env:
+            {{- include "telemetry.commonEnv" (dict "root" . "port" 4003) | nindent 12 }}
+            - { name: KAFKA_BROKERS, value: {{ include "telemetry.kafkaBrokers" . | quote }} }
+          ports:
+            - { name: http, containerPort: 4003 }
+          {{- include "telemetry.httpProbes" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.anomaly.resources | nindent 12 }}
+          {{- include "telemetry.containerSecurity" . | nindent 10 }}

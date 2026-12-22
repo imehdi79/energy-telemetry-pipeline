@@ -1,0 +1,85 @@
+# Used by docker compose and by the Helm chart. Tests: deploy/observability/alerts.test.yml
+groups:
+  - name: telemetry.recording
+    interval: 15s
+    rules:
+      # After a rebalance two writers can report the same partition for a moment, so take the maximum of
+      # each partition before the sum.
+      - record: telemetry:consumer_lag:sum
+        expr: sum(max by (topic, partition) (writer_consumer_lag))
+      - record: telemetry:e2e_latency_seconds:p95
+        expr: histogram_quantile(0.95, sum by (le) (rate(writer_end_to_end_latency_seconds_bucket[5m])))
+      - record: telemetry:dead_letters:ratio
+        expr: >-
+          sum(rate(ingest_dead_letters_total[5m]))
+          / (sum(rate(ingest_messages_total[5m])) > 0)
+
+  - name: telemetry.alerts
+    interval: 15s
+    rules:
+      # Both forms are needed: with service discovery a missing pod leaves no `up` series behind.
+      - alert: ServiceDown
+        expr: >-
+          max by (job) (up{job=~"ingest|writer|anomaly|api"}) == 0
+          or absent(up{job="ingest"})
+          or absent(up{job="writer"})
+          or absent(up{job="anomaly"})
+          or absent(up{job="api"})
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: 'No instance of {{ $labels.job }} answers'
+          description: Prometheus has not reached any instance of {{ $labels.job }} for a minute.
+
+      - alert: MqttDisconnected
+        expr: min by (instance) (ingest_mqtt_connected) == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: '{{ $labels.instance }} has no MQTT connection'
+          description: Messages wait in the broker until ingest is connected again.
+
+      - alert: NoReadingsStored
+        expr: sum(increase(writer_readings_stored_total[2m])) == 0
+        labels: { severity: critical }
+        annotations:
+          summary: No reading was stored in the last 2 minutes
+          description: >-
+            The writer runs but stores nothing. Check the broker, ingest, and the writer's retries against
+            the database.
+
+      # A large but shrinking lag is a writer that catches up, which needs no attention.
+      - alert: ConsumerLagGrowing
+        expr: telemetry:consumer_lag:sum > 5000 and deriv(telemetry:consumer_lag:sum[5m]) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'The writer falls behind: {{ $value | humanize }} records waiting'
+          description: Add writer replicas (up to 6, one per partition) or look for a slow database.
+
+      - alert: DeadLetterRateHigh
+        expr: telemetry:dead_letters:ratio > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $value | humanizePercentage }} of the messages are rejected'
+          description: >-
+            Look at the reason label of ingest_dead_letters_total. A new firmware version often explains it.
+
+      - alert: EndToEndLatencyHigh
+        expr: telemetry:e2e_latency_seconds:p95 > 5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: '95th percentile from device to database is {{ $value | humanizeDuration }}'
+          description: Compare the consumer lag with the batch duration to find the slow part.
+
+      - alert: AnomalyDetectionStalled
+        expr: >-
+          sum(rate(anomaly_readings_processed_total[5m])) == 0
+          and sum(rate(writer_readings_stored_total[5m])) > 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: Readings arrive but the anomaly service processes none
+          description: The writer stores readings, so Kafka works. Check the logs of the anomaly service.

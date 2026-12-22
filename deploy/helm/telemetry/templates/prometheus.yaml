@@ -1,0 +1,95 @@
+{{- if .Values.observability.enabled }}
+{{- $ctx := dict "root" . "component" "prometheus" }}
+{{- $prometheus := .Values.observability.prometheus }}
+{{- $name := include "telemetry.fullname" . }}
+{{- $alerts := .Files.Get "files/alerts.yml" }}
+{{- /* Job name, headless service, port. */}}
+{{- $targets := list (list "ingest" "ingest" 4001) (list "writer" "writer" 4002) (list "anomaly" "anomaly" 4003) (list "api" "api-pods" 4000) }}
+{{- if .Values.simulator.enabled }}
+{{- $targets = append $targets (list "simulator" "simulator" 4004) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+data:
+  # Pods are found through the DNS names of headless services, so Prometheus needs no access to the
+  # Kubernetes API.
+  prometheus.yml: |
+    global:
+      scrape_interval: {{ $prometheus.scrapeInterval }}
+      evaluation_interval: 15s
+    rule_files: [/etc/prometheus/alerts.yml]
+    scrape_configs:
+      {{- range $targets }}
+      - job_name: {{ index . 0 }}
+        dns_sd_configs:
+          - names: ["{{ $name }}-{{ index . 1 }}.{{ $.Release.Namespace }}.svc.cluster.local"]
+            type: A
+            port: {{ index . 2 }}
+            refresh_interval: 10s
+      {{- end }}
+  alerts.yml: |
+    {{- $alerts | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  selector:
+    {{- include "telemetry.selector" $ctx | nindent 4 }}
+  ports:
+    - { name: http, port: 9090, targetPort: http }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  replicas: 1
+  serviceName: {{ include "telemetry.name" $ctx }}
+  selector:
+    matchLabels:
+      {{- include "telemetry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry.labels" $ctx | nindent 8 }}
+      annotations:
+        # Prometheus reads its config at start only.
+        checksum/config: {{ printf "%s %s %v" $alerts $prometheus.scrapeInterval $targets | sha256sum }}
+    spec:
+      {{- include "telemetry.podDefaults" (dict "root" . "uid" 65534) | nindent 6 }}
+      containers:
+        - name: prometheus
+          image: {{ $prometheus.image }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus/data
+            - --storage.tsdb.retention.time={{ $prometheus.retention }}
+          ports:
+            - { name: http, containerPort: 9090 }
+          startupProbe:
+            httpGet: { path: /-/ready, port: http }
+            periodSeconds: 2
+            failureThreshold: 90
+          readinessProbe:
+            httpGet: { path: /-/ready, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /-/healthy, port: http }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml $prometheus.resources | nindent 12 }}
+          {{- include "telemetry.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus, readOnly: true }
+            - { name: data, mountPath: /prometheus }
+      volumes:
+        - name: config
+          configMap: { name: {{ include "telemetry.name" $ctx }} }
+  volumeClaimTemplates:
+    {{- include "telemetry.dataClaim" $prometheus.persistence | nindent 4 }}
+{{- end }}

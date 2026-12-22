@@ -1,0 +1,93 @@
+{{- if .Values.mosquitto.enabled }}
+{{- $ctx := dict "root" . "component" "mosquitto" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+data:
+  mosquitto.conf: |
+    listener 1883
+    allow_anonymous false
+    password_file /mosquitto/auth/passwd
+
+    # The broker is the buffer while ingest is away. The default limit of 1000 queued messages per client
+    # would drop QoS 1 messages without telling the publisher.
+    max_queued_messages {{ int64 .Values.mosquitto.maxQueuedMessages }}
+    persistence true
+    persistence_location /mosquitto/data/
+    autosave_interval 30
+
+    log_dest stdout
+    log_type error
+    log_type warning
+    log_type notice
+    connection_messages false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  type: {{ .Values.mosquitto.service.type }}
+  selector:
+    {{- include "telemetry.selector" $ctx | nindent 4 }}
+  ports:
+    - { name: mqtt, port: 1883, targetPort: mqtt }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  replicas: 1
+  serviceName: {{ include "telemetry.name" $ctx }}
+  selector:
+    matchLabels:
+      {{- include "telemetry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry.labels" $ctx | nindent 8 }}
+      annotations:
+        checksum/config: {{ int64 .Values.mosquitto.maxQueuedMessages | toString | sha256sum }}
+    spec:
+      {{- include "telemetry.podDefaults" (dict "root" . "uid" 1883) | nindent 6 }}
+      # On SIGTERM the broker writes its queues to disk.
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        - name: password-file
+          image: {{ .Values.mosquitto.image }}
+          command: [sh, -c, 'rm -f /mosquitto/auth/passwd && mosquitto_passwd -b -c /mosquitto/auth/passwd "$MQTT_USERNAME" "$MQTT_PASSWORD"']
+          env:
+            - name: MQTT_USERNAME
+              valueFrom:
+                secretKeyRef: { name: {{ include "telemetry.secretName" . }}, key: mqtt-username }
+            - name: MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "telemetry.secretName" . }}, key: mqtt-password }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 32Mi }
+          {{- include "telemetry.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: auth, mountPath: /mosquitto/auth }
+      containers:
+        - name: mosquitto
+          image: {{ .Values.mosquitto.image }}
+          ports:
+            - { name: mqtt, containerPort: 1883 }
+          {{- include "telemetry.tcpProbes" "mqtt" | nindent 10 }}
+          resources:
+            {{- toYaml .Values.mosquitto.resources | nindent 12 }}
+          {{- include "telemetry.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: config, mountPath: /mosquitto/config, readOnly: true }
+            - { name: auth, mountPath: /mosquitto/auth, readOnly: true }
+            - { name: data, mountPath: /mosquitto/data }
+      volumes:
+        - name: config
+          configMap: { name: {{ include "telemetry.name" $ctx }} }
+        - { name: auth, emptyDir: {} }
+  volumeClaimTemplates:
+    {{- include "telemetry.dataClaim" .Values.mosquitto.persistence | nindent 4 }}
+{{- end }}

@@ -1,0 +1,51 @@
+{{- $ctx := dict "root" . "component" "ingest" }}
+# Headless: the StatefulSet needs it, and Prometheus finds every pod through DNS.
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "telemetry.selector" $ctx | nindent 4 }}
+  ports:
+    - { name: http, port: 4001, targetPort: http }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  replicas: {{ .Values.ingest.replicas }}
+  serviceName: {{ include "telemetry.name" $ctx }}
+  # The replicas do not depend on each other.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "telemetry.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telemetry.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "telemetry.podDefaults" (dict "root" . "uid" 1000) | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: ingest
+          {{- include "telemetry.image" (dict "root" . "repository" "pipeline") | nindent 10 }}
+          args: [ingest]
+          env:
+            {{- include "telemetry.commonEnv" (dict "root" . "port" 4001) | nindent 12 }}
+            - { name: KAFKA_BROKERS, value: {{ include "telemetry.kafkaBrokers" . | quote }} }
+            {{- include "telemetry.mqttEnv" . | nindent 12 }}
+            - { name: MQTT_CONNECTIONS, value: {{ .Values.ingest.mqttConnections | quote }} }
+            - name: MQTT_CLIENT_ID
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+          ports:
+            - { name: http, containerPort: 4001 }
+          {{- include "telemetry.httpProbes" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.ingest.resources | nindent 12 }}
+          {{- include "telemetry.containerSecurity" . | nindent 10 }}

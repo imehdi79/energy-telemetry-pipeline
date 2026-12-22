@@ -1,0 +1,50 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- /* Component, port and who may connect. An empty list means everyone. */}}
+{{- $rules := list
+  (dict "component" "ingest" "port" 4001 "from" (list "prometheus"))
+  (dict "component" "writer" "port" 4002 "from" (list "prometheus"))
+  (dict "component" "anomaly" "port" 4003 "from" (list "prometheus"))
+  (dict "component" "api" "port" 4000 "from" (list "dashboard" "prometheus" "test"))
+  (dict "component" "dashboard" "port" 8080 "from" (list))
+}}
+{{- if .Values.simulator.enabled }}
+{{- $rules = append $rules (dict "component" "simulator" "port" 4004 "from" (list "prometheus")) }}
+{{- end }}
+{{- if .Values.mosquitto.enabled }}
+{{- $clients := ternary (list "ingest" "simulator") (list) (eq .Values.mosquitto.service.type "ClusterIP") }}
+{{- $rules = append $rules (dict "component" "mosquitto" "port" 1883 "from" $clients) }}
+{{- end }}
+{{- if .Values.kafka.enabled }}
+{{- $rules = append $rules (dict "component" "kafka" "port" 9092 "from" (list "ingest" "writer" "anomaly" "api" "kafka")) }}
+{{- end }}
+{{- if .Values.timescaledb.enabled }}
+{{- $rules = append $rules (dict "component" "timescaledb" "port" 5432 "from" (list "writer" "api")) }}
+{{- end }}
+{{- if .Values.observability.enabled }}
+{{- $rules = append $rules (dict "component" "prometheus" "port" 9090 "from" (list "grafana" "test")) }}
+{{- $rules = append $rules (dict "component" "grafana" "port" 3000 "from" (list "test")) }}
+{{- end }}
+{{- range $rules }}
+{{- $ctx := dict "root" $ "component" .component }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "telemetry.selector" $ctx | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: {{ .port }}, protocol: TCP }]
+      {{- if .from }}
+      from:
+        {{- range .from }}
+        - podSelector:
+            matchLabels:
+              {{- include "telemetry.selector" (dict "root" $ "component" .) | nindent 14 }}
+        {{- end }}
+      {{- end }}
+{{- end }}
+{{- end }}

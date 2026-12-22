@@ -1,0 +1,166 @@
+# Sized for one node with 4 GB of memory, everything included. The memory limits add up to about 3.5 GB,
+# the requests to about 1.6 GB, which leaves room for k3s itself.
+
+nameOverride: ''
+fullnameOverride: ''
+
+image:
+  registry: ghcr.io/imehdi79
+  # Empty: the appVersion of the chart.
+  tag: ''
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+  repositories:
+    pipeline: energy-telemetry-pipeline
+    anomaly: energy-telemetry-anomaly
+    simulator: energy-telemetry-simulator
+    dashboard: energy-telemetry-dashboard
+
+logLevel: info
+
+# Name of a secret with the keys database-url, postgres-password, mqtt-username, mqtt-password and
+# grafana-admin-password (only the keys of the parts in use). Empty: the chart generates one on the first
+# install and keeps its values on every upgrade.
+existingSecret: ''
+
+ingest:
+  # A StatefulSet, because the MQTT client id is the pod name and the broker keeps a session for each id.
+  # Before you lower this number, see "Scaling" in deploy/README.md.
+  replicas: 1
+  mqttConnections: 64
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 320Mi }
+
+writer:
+  # Up to 6, the number of partitions of the readings topic. Further replicas would stay idle.
+  replicas: 1
+  batchSize: 1000
+  # CPU is a fair signal here: a writer with a backlog works all the time. Scaling on the lag itself needs
+  # an extra component (KEDA or a metrics adapter), which this chart leaves out.
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 320Mi }
+
+api:
+  replicas: 1
+  # Only needed when a page on another origin calls the API.
+  corsOrigin: ''
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 320Mi }
+
+anomaly:
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { memory: 256Mi }
+
+dashboard:
+  replicas: 1
+  service:
+    # NodePort is for a reverse proxy outside the cluster; without one, use ingress below.
+    type: ClusterIP
+    # 0 lets Kubernetes pick a port.
+    nodePort: 0
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { memory: 64Mi }
+
+# A fleet of simulated devices. Turn it off when real devices are connected.
+simulator:
+  enabled: true
+  # More settings of the simulator as NAME: value.
+  env: {}
+  resources:
+    requests: { cpu: 20m, memory: 96Mi }
+    limits: { memory: 192Mi }
+
+# Runs in every api and writer pod before the service starts.
+migrate:
+  # Replication factor of the topics it creates. Use 3 with an external cluster of 3 or more brokers.
+  kafkaReplicationFactor: 1
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+# The bundled brokers and the database run as one replica each. That is right for a demo or a small site;
+# for more, turn them off and set the address of a managed or clustered service.
+mosquitto:
+  enabled: true
+  # With enabled=false. The credentials come from existingSecret.
+  externalUrl: ''
+  image: eclipse-mosquitto:2.0.22
+  username: telemetry
+  maxQueuedMessages: 1000000
+  service:
+    # LoadBalancer makes the port reachable for devices outside the cluster. The listener has no TLS, so
+    # put a VPN or a TLS proxy in front before you do that over the internet.
+    type: ClusterIP
+  persistence: { size: 2Gi, storageClass: '' }
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 192Mi }
+
+kafka:
+  enabled: true
+  # With enabled=false: host:port, separated by commas.
+  externalBrokers: ''
+  image: apache/kafka:4.1.0
+  heap: 320m
+  persistence: { size: 8Gi, storageClass: '' }
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 704Mi }
+
+timescaledb:
+  enabled: true
+  # With enabled=false: postgres://user:password@host:5432/database. Prefer existingSecret for it.
+  externalUrl: ''
+  image: timescale/timescaledb:2.22.1-pg17
+  persistence: { size: 10Gi, storageClass: '' }
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 640Mi }
+
+observability:
+  # Prometheus with the alert rules, and Grafana with the pipeline dashboard.
+  enabled: true
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    retention: 7d
+    scrapeInterval: 15s
+    persistence: { size: 4Gi, storageClass: '' }
+    resources:
+      requests: { cpu: 20m, memory: 128Mi }
+      limits: { memory: 320Mi }
+  grafana:
+    image: grafana/grafana:12.1.0
+    # Lets everyone who reaches Grafana read the dashboard without a login.
+    anonymousViewer: false
+    resources:
+      requests: { cpu: 20m, memory: 96Mi }
+      limits: { memory: 256Mi }
+
+ingress:
+  # Publishes the dashboard, which passes /api on. Grafana and Prometheus stay inside the cluster.
+  enabled: false
+  className: traefik
+  host: telemetry.example.com
+  annotations: {}
+  tls:
+    enabled: false
+    # Empty: <release>-tls
+    secretName: ''
+    # Name of a cert-manager ClusterIssuer. Empty: you create the TLS secret yourself.
+    clusterIssuer: ''
+
+# Only the connections the pipeline needs are let in. The cluster needs a network plugin that enforces
+# policies; k3s does so by default.
+networkPolicy:
+  enabled: false
