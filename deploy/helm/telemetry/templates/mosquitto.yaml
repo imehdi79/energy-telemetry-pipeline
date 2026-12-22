@@ -1,3 +1,34 @@
+{{- define "telemetry.mosquittoConfig" -}}
+{{- /* The limits in the values are totals, those of the broker count for one session. */}}
+{{- $sessions := mul .Values.ingest.replicas .Values.ingest.mqttConnections }}
+{{- $messages := max 1 (div (int64 .Values.mosquitto.maxQueuedMessages) $sessions) }}
+{{- $bytes := max 1 (div (int64 .Values.mosquitto.maxQueuedBytes) $sessions) }}
+listener 1883
+allow_anonymous false
+password_file /mosquitto/auth/passwd
+
+# For each of the {{ $sessions }} sessions of ingest. The broker deals shared messages out to all of them in turn,
+# also to those that are offline.
+max_queued_messages {{ $messages }}
+max_queued_bytes {{ $bytes }}
+
+# ingest accepts packets up to 262,144 bytes. The broker acknowledges a bigger one and then cannot deliver it,
+# so it has to refuse it here. A little lower, because a packet can grow by a few bytes on its way through.
+max_packet_size 260000
+
+persistence true
+persistence_location /mosquitto/data/
+# Everything the broker holds is written to disk at this interval, and on SIGTERM. A crash loses what came in
+# after the last write, about 6 seconds at most. Each write covers the whole queue (0.4 s when it is full), so
+# a shorter interval would cost more than it brings.
+autosave_interval 5
+
+log_dest stdout
+log_type error
+log_type warning
+log_type notice
+connection_messages false
+{{- end -}}
 {{- if .Values.mosquitto.enabled }}
 {{- $ctx := dict "root" . "component" "mosquitto" }}
 apiVersion: v1
@@ -6,22 +37,7 @@ metadata:
   {{- include "telemetry.metadata" $ctx | nindent 2 }}
 data:
   mosquitto.conf: |
-    listener 1883
-    allow_anonymous false
-    password_file /mosquitto/auth/passwd
-
-    # The broker is the buffer while ingest is away. The default limit of 1000 queued messages per client
-    # would drop QoS 1 messages without telling the publisher.
-    max_queued_messages {{ int64 .Values.mosquitto.maxQueuedMessages }}
-    persistence true
-    persistence_location /mosquitto/data/
-    autosave_interval 30
-
-    log_dest stdout
-    log_type error
-    log_type warning
-    log_type notice
-    connection_messages false
+    {{- include "telemetry.mosquittoConfig" . | nindent 4 }}
 ---
 apiVersion: v1
 kind: Service
@@ -49,7 +65,8 @@ spec:
       labels:
         {{- include "telemetry.labels" $ctx | nindent 8 }}
       annotations:
-        checksum/config: {{ int64 .Values.mosquitto.maxQueuedMessages | toString | sha256sum }}
+        # The broker reads its config at start only.
+        checksum/config: {{ include "telemetry.mosquittoConfig" . | sha256sum }}
     spec:
       {{- include "telemetry.podDefaults" (dict "root" . "uid" 1883) | nindent 6 }}
       # On SIGTERM the broker writes its queues to disk.

@@ -1,4 +1,4 @@
-# Sized for one node with 4 GB of memory, everything included. The memory limits add up to about 3.5 GB,
+# Sized for one node with 4 GB of memory, everything included. The memory limits add up to about 3.6 GB,
 # the requests to about 1.6 GB, which leaves room for k3s itself.
 
 nameOverride: ''
@@ -97,7 +97,11 @@ mosquitto:
   externalUrl: ''
   image: eclipse-mosquitto:2.0.23
   username: telemetry
-  maxQueuedMessages: 1000000
+  # What the broker keeps while ingest is away, over all its sessions. It drops what goes beyond, and the
+  # device is not told. One queued message costs its payload plus about 370 bytes of memory, so raise these
+  # together with the memory limit: messages * 370 + bytes + 60 MB. See "Buffer" in deploy/README.md.
+  maxQueuedMessages: 300000
+  maxQueuedBytes: 80000000
   service:
     # LoadBalancer makes the port reachable for devices outside the cluster. The listener has no TLS, so
     # put a VPN or a TLS proxy in front before you do that over the internet.
@@ -105,7 +109,7 @@ mosquitto:
   persistence: { size: 2Gi, storageClass: '' }
   resources:
     requests: { cpu: 20m, memory: 32Mi }
-    limits: { memory: 192Mi }
+    limits: { memory: 256Mi }
 
 kafka:
   enabled: true
@@ -153,6 +157,15 @@ ingress:
   className: traefik
   host: telemetry.example.com
   annotations: {}
+  # The API has no login of its own, so everyone who reaches the host has to give a name and a password.
+  # Works with Traefik only, which k3s brings along.
+  basicAuth:
+    enabled: true
+    # With an empty existingSecret the chart generates a password, once.
+    username: telemetry
+    # Name of a secret of the type kubernetes.io/basic-auth (username, password), or of any type with a
+    # single key that holds htpasswd lines.
+    existingSecret: ''
   tls:
     enabled: false
     # Empty: <release>-tls

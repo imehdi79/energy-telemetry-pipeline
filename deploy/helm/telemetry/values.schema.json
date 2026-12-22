@@ -286,7 +286,13 @@
         },
         "maxQueuedMessages": {
           "type": "integer",
-          "minimum": 1000
+          "minimum": 1000,
+          "maximum": 100000000
+        },
+        "maxQueuedBytes": {
+          "type": "integer",
+          "minimum": 1000000,
+          "maximum": 100000000000
         },
         "service": {
           "type": "object",
@@ -415,6 +421,22 @@
           "type": "object",
           "additionalProperties": {
             "type": "string"
+          }
+        },
+        "basicAuth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "username": {
+              "type": "string",
+              "pattern": "^[^:\\s]+$"
+            },
+            "existingSecret": {
+              "type": "string"
+            }
           }
         },
         "tls": {

@@ -5,6 +5,24 @@
 {{- if and $tls.enabled $tls.clusterIssuer }}
 {{- $_ := set $annotations "cert-manager.io/cluster-issuer" $tls.clusterIssuer }}
 {{- end }}
+{{- if contains "traefik" .Values.ingress.className }}
+{{- /* The redirect comes first, so that nobody is asked for the password over plain HTTP. */}}
+{{- $key := "traefik.ingress.kubernetes.io/router.middlewares" }}
+{{- $prefix := printf "%s-%s" .Release.Namespace (include "telemetry.fullname" .) }}
+{{- $middlewares := list }}
+{{- if $tls.enabled }}
+{{- $middlewares = append $middlewares (printf "%s-https@kubernetescrd" $prefix) }}
+{{- end }}
+{{- if .Values.ingress.basicAuth.enabled }}
+{{- $middlewares = append $middlewares (printf "%s-basic-auth@kubernetescrd" $prefix) }}
+{{- end }}
+{{- with index $annotations $key }}
+{{- $middlewares = append $middlewares . }}
+{{- end }}
+{{- if $middlewares }}
+{{- $_ := set $annotations $key (join "," $middlewares) }}
+{{- end }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

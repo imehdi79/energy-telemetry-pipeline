@@ -175,6 +175,8 @@ jobs:
       # The same k3s release as in deploy/terraform/modules/k3s-server.
       K3S_IMAGE: rancher/k3s:v1.36.8-k3s1
       CHART: deploy/helm/telemetry
+      # Schemas for the Traefik middlewares.
+      CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/949aa8790a8382b195262b7b0655f7c91989fb62/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -189,7 +191,8 @@ jobs:
         run: |
           validate() {
             helm template telemetry "$CHART" "$@" |
-              docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary -kubernetes-version 1.36.0
+              docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary -kubernetes-version 1.36.0 \
+                -schema-location default -schema-location "$CRD_SCHEMAS"
           }
           validate
           validate -f "$CHART/values-ci.yaml"
@@ -222,6 +225,11 @@ jobs:
           chmod 600 "$RUNNER_TEMP/kubeconfig"
           echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
           echo "TF_VAR_kubeconfig=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+      - name: Wait for Traefik
+        # k3s installs it in the background, and the chart needs its Middleware type.
+        run: |
+          kubectl wait --for=create crd/middlewares.traefik.io --timeout=180s
+          kubectl wait --for=condition=Established crd/middlewares.traefik.io --timeout=60s
       - name: Install with Terraform
         working-directory: deploy/terraform/environments/ci
         run: |
@@ -230,17 +238,38 @@ jobs:
       - run: helm test telemetry --namespace telemetry --logs --timeout 5m
       - name: An upgrade keeps the generated passwords
         run: |
-          secrets() { kubectl -n telemetry get secret telemetry-secrets -o jsonpath='{.data}' | sha256sum; }
+          secrets() {
+            kubectl -n telemetry get secret telemetry-secrets telemetry-basic-auth -o jsonpath='{.items[*].data}' |
+              sha256sum
+          }
           before=$(secrets)
           helm upgrade telemetry "$CHART" --namespace telemetry --reuse-values --set api.replicas=2 \
             --wait --timeout 5m
           test "$before" = "$(secrets)"
-      - name: Data still arrives through the ingress
+      - name: The ingress asks for the password, and data still arrives behind it
         run: |
-          stored() {
-            curl -fsS --retry 10 --retry-all-errors -H 'Host: telemetry.localhost' \
-              http://localhost:8081/api/pipeline | jq -e .readingsStored
-          }
+          password=$(kubectl -n telemetry get secret telemetry-basic-auth -o jsonpath='{.data.password}' | base64 -d)
+          request() { curl -sS --max-time 10 -H 'Host: telemetry.localhost' "$@"; }
+          status() { request -o /dev/null -w '%{http_code}' "$@"; }
+          api=http://localhost:8081/api
+          # Traefik needs a moment to see a new route.
+          for _ in $(seq 30); do
+            if [ "$(status -u "telemetry:$password" "$api/pipeline")" = 200 ]; then break; fi
+            sleep 2
+          done
+          for path in / /api/pipeline /api/devices /api/stream; do
+            echo "$path without a password: $(status "http://localhost:8081$path")"
+            test "$(status "http://localhost:8081$path")" = 401
+          done
+          test "$(status -u telemetry:wrong "$api/pipeline")" = 401
+          test "$(status -u "telemetry:$password" http://localhost:8081/)" = 200
+
+          # The live stream has to pass through at once: an event within 20 seconds. curl never sees the end of
+          # the stream, so only the output counts.
+          request --max-time 20 -N -u "telemetry:$password" "$api/stream" > "$RUNNER_TEMP/stream" || true
+          grep -m 1 '^event:' "$RUNNER_TEMP/stream"
+
+          stored() { request -f -u "telemetry:$password" "$api/pipeline" | jq -e .readingsStored; }
           first=$(stored)
           for _ in $(seq 30); do
             sleep 2
@@ -249,10 +278,28 @@ jobs:
             if [ "$now" -gt "$first" ]; then exit 0; fi
           done
           exit 1
+      - name: A restore brings back what arrived after the backup
+        run: |
+          sql() { kubectl -n telemetry exec telemetry-timescaledb-0 -- psql -U telemetry -d telemetry -Atc "$1"; }
+          after=$(sql 'SELECT now()')
+          dump=$(deploy/scripts/backup.sh "$RUNNER_TEMP")
+          sleep 30
+          until=$(sql 'SELECT now()')
+          count() { sql "SELECT count(*) FROM readings WHERE time > '$after' AND time <= '$until'"; }
+          before=$(count)
+          test "$before" -gt 0
+          deploy/scripts/restore.sh "$dump"
+          for _ in $(seq 60); do
+            now=$(count)
+            echo "readings after the backup: $before, now $now"
+            if [ "$now" -ge "$before" ]; then exit 0; fi
+            sleep 2
+          done
+          exit 1
       - name: Cluster state
         if: failure()
         run: |
-          kubectl -n telemetry get pods,pvc,svc,ingress -o wide
+          kubectl -n telemetry get pods,pvc,svc,ingress,middleware -o wide
           kubectl -n telemetry get events --sort-by=.lastTimestamp | tail -60
           for pod in $(kubectl -n telemetry get pods -o name); do
             echo "::group::$pod"
@@ -269,6 +316,8 @@ jobs:
         with: { persist-credentials: false }
       - name: Workflows
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color
+      - name: Scripts
+        run: shellcheck deploy/scripts/*.sh
       - name: Dockerfiles
         run: |
           for file in docker/*.Dockerfile; do
@@ -295,3 +344,4 @@ jobs:
             terraform -chdir="deploy/terraform/$root" validate
           done
           terraform -chdir=deploy/terraform/modules/k3s-server test
+          terraform -chdir=deploy/terraform/environments/production test

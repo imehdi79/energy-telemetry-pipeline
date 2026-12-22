@@ -9,7 +9,7 @@ variable "image_tag" {
 
   validation {
     condition     = var.image_tag != "latest" && var.image_tag != ""
-    error_message = "Pin a release such as 1.0.0, so that a rollback has something to go back to."
+    error_message = "Pin a release such as 1.1.0, so that a rollback has something to go back to."
   }
 }
 
@@ -29,6 +29,13 @@ variable "cluster_issuer" {
   description = "Name of the cert-manager ClusterIssuer that signs the certificate."
   type        = string
   default     = "letsencrypt"
+}
+
+variable "basic_auth_secret" {
+  description = "Name of a secret in the namespace with the login for the dashboard. Empty: the chart generates one."
+  type        = string
+  default     = ""
+  nullable    = false
 }
 
 variable "create_server" {

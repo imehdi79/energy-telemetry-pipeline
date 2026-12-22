@@ -57,7 +57,9 @@ module "telemetry" {
       ingress = {
         enabled = true
         host    = var.host
-        tls     = { enabled = true, clusterIssuer = var.cluster_issuer }
+        # The API has no login of its own. Without a secret, the chart generates the password.
+        basicAuth = { enabled = true, existingSecret = var.basic_auth_secret }
+        tls       = { enabled = true, clusterIssuer = var.cluster_issuer }
       }
       networkPolicy = { enabled = true }
     }),

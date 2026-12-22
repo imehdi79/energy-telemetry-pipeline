@@ -1,6 +1,16 @@
 {{- $name := include "telemetry.fullname" . -}}
 {{- if .Values.ingress.enabled }}
 Dashboard:  http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}
+{{- if .Values.ingress.basicAuth.enabled }}
+{{- if .Values.ingress.basicAuth.existingSecret }}
+            login from the secret {{ .Values.ingress.basicAuth.existingSecret }}
+{{- else }}
+            user "{{ .Values.ingress.basicAuth.username }}", password:
+            kubectl -n {{ .Release.Namespace }} get secret {{ $name }}-basic-auth -o jsonpath='{.data.password}' | base64 -d
+{{- end }}
+{{- else }}
+            WARNING: everyone who reaches this address can read all data. There is no login.
+{{- end }}
 {{- else }}
 Dashboard:  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }}-dashboard 8080:80
             then open http://localhost:8080

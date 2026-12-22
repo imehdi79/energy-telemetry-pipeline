@@ -1,0 +1,39 @@
+{{- if and .Values.ingress.enabled .Values.ingress.basicAuth.enabled }}
+{{- if not (contains "traefik" .Values.ingress.className) }}
+{{- fail "ingress.basicAuth works with Traefik only. With another ingress class, set ingress.basicAuth.enabled=false and protect the host with the annotations of that controller: the API has no login of its own." }}
+{{- end }}
+{{- $ctx := dict "root" . "component" "basic-auth" }}
+{{- $auth := .Values.ingress.basicAuth }}
+{{- if not $auth.existingSecret }}
+{{- $old := (lookup "v1" "Secret" .Release.Namespace (include "telemetry.name" $ctx)).data | default dict }}
+apiVersion: v1
+kind: Secret
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+type: kubernetes.io/basic-auth
+data:
+  username: {{ $auth.username | b64enc }}
+  password: {{ index $old "password" | default (randAlphaNum 24 | b64enc) }}
+---
+{{- end }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "telemetry.metadata" $ctx | nindent 2 }}
+spec:
+  basicAuth:
+    realm: telemetry
+    secret: {{ default (include "telemetry.name" $ctx) $auth.existingSecret }}
+    # The services behind it have no use for the password.
+    removeHeader: true
+{{- end }}
+{{- if and .Values.ingress.enabled .Values.ingress.tls.enabled (contains "traefik" .Values.ingress.className) }}
+---
+# Without it Traefik also answers on port 80, and a browser would send the password unencrypted.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "telemetry.metadata" (dict "root" . "component" "https") | nindent 2 }}
+spec:
+  redirectScheme: { scheme: https, permanent: true }
+{{- end }}
