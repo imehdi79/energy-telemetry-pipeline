@@ -27,7 +27,7 @@ x-node-healthcheck: &node-healthcheck
 
 services:
   mosquitto:
-    image: eclipse-mosquitto:2.0.22
+    image: eclipse-mosquitto:2.0.23
     restart: unless-stopped
     ports: ['127.0.0.1:1883:1883']
     volumes:
@@ -43,7 +43,7 @@ services:
     mem_limit: 256m
 
   kafka:
-    image: apache/kafka:4.1.0
+    image: apache/kafka:4.3.1
     restart: unless-stopped
     ports: ['127.0.0.1:9094:9094']
     environment:
@@ -80,7 +80,7 @@ services:
     mem_limit: 1g
 
   timescaledb:
-    image: timescale/timescaledb:2.22.1-pg17
+    image: timescale/timescaledb:2.32.3-pg17
     restart: unless-stopped
     ports: ['127.0.0.1:5432:5432']
     environment:
@@ -199,7 +199,7 @@ services:
     mem_limit: 64m
 
   prometheus:
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.17.0
     restart: unless-stopped
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -220,7 +220,7 @@ services:
     mem_limit: 384m
 
   grafana:
-    image: grafana/grafana:12.1.0
+    image: grafana/grafana:13.4.0
     restart: unless-stopped
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: 'true'

@@ -60,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
           cache: pip
@@ -279,7 +279,7 @@ jobs:
           promtool() {
             docker run --rm -v "$PWD:/repo:ro" -w /repo/deploy \
               -v "$PWD/deploy/helm/telemetry/files/alerts.yml:/etc/prometheus/alerts.yml:ro" \
-              --entrypoint promtool prom/prometheus:v3.5.0 "$@"
+              --entrypoint promtool prom/prometheus:v3.17.0 "$@"
           }
           promtool check config observability/prometheus.yml
           promtool test rules observability/alerts.test.yml

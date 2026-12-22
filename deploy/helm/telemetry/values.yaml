@@ -95,7 +95,7 @@ mosquitto:
   enabled: true
   # With enabled=false. The credentials come from existingSecret.
   externalUrl: ''
-  image: eclipse-mosquitto:2.0.22
+  image: eclipse-mosquitto:2.0.23
   username: telemetry
   maxQueuedMessages: 1000000
   service:
@@ -111,7 +111,7 @@ kafka:
   enabled: true
   # With enabled=false: host:port, separated by commas.
   externalBrokers: ''
-  image: apache/kafka:4.1.0
+  image: apache/kafka:4.3.1
   heap: 320m
   persistence: { size: 8Gi, storageClass: '' }
   resources:
@@ -122,7 +122,7 @@ timescaledb:
   enabled: true
   # With enabled=false: postgres://user:password@host:5432/database. Prefer existingSecret for it.
   externalUrl: ''
-  image: timescale/timescaledb:2.22.1-pg17
+  image: timescale/timescaledb:2.32.3-pg17
   persistence: { size: 10Gi, storageClass: '' }
   resources:
     requests: { cpu: 100m, memory: 256Mi }
@@ -132,7 +132,7 @@ observability:
   # Prometheus with the alert rules, and Grafana with the pipeline dashboard.
   enabled: true
   prometheus:
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.17.0
     retention: 7d
     scrapeInterval: 15s
     persistence: { size: 4Gi, storageClass: '' }
@@ -140,7 +140,7 @@ observability:
       requests: { cpu: 20m, memory: 128Mi }
       limits: { memory: 320Mi }
   grafana:
-    image: grafana/grafana:12.1.0
+    image: grafana/grafana:13.4.0
     # Lets everyone who reaches Grafana read the dashboard without a login.
     anonymousViewer: false
     resources:

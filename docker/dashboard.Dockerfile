@@ -16,7 +16,7 @@ ARG VITE_DEMO=
 ARG VITE_BASE=/
 RUN VITE_DEMO="$VITE_DEMO" VITE_BASE="$VITE_BASE" pnpm --filter '@etp/dashboard...' run build
 
-FROM nginxinc/nginx-unprivileged:1.29-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 LABEL org.opencontainers.image.title="energy-telemetry-dashboard" \
       org.opencontainers.image.description="Web dashboard of the energy telemetry pipeline" \
       org.opencontainers.image.source="https://github.com/imehdi79/energy-telemetry-pipeline" \
