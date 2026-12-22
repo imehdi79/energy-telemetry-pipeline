@@ -21,8 +21,8 @@ spike detection: heat pumps, chargers and clouds change it by kilowatts within o
 python -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
 ruff check . && ruff format --check . && mypy && pytest
-TEST_KAFKA_BROKERS=localhost:9092 pytest tests/test_integration.py
-KAFKA_BROKERS=localhost:9092 python -m anomaly
+TEST_KAFKA_BROKERS=localhost:9094 pytest tests/test_integration.py
+KAFKA_BROKERS=localhost:9094 python -m anomaly
 ```
 
 `KAFKA_TOPIC_PREFIX` is put in front of both topic names, which keeps test runs apart. `tests/fixtures`
