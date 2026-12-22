@@ -1,0 +1,26 @@
+{
+  "name": "@etp/simulator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "author": "Mehdi Rezaei (https://github.com/imehdi79)",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "node dist/main.js run"
+  },
+  "dependencies": {
+    "@etp/contracts": "workspace:*",
+    "@etp/devices": "workspace:*",
+    "mqtt": "^5.18.1",
+    "pino": "^10.4.0",
+    "prom-client": "^15.1.3"
+  }
+}
