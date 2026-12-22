@@ -2,7 +2,7 @@ import type { DeviceDto, FleetPowerDto, SeriesDto } from '@etp/contracts';
 import { describe, expect, it } from 'vitest';
 import { fleetChart, metricChart } from '../src/lib/chart-data';
 import { filterDevices } from '../src/lib/device-filter';
-import { balance, summariseSites, sumPower } from '../src/lib/power';
+import { balance, hasCurrentPower, summariseSites, sumPower } from '../src/lib/power';
 import { deviceHref, href, parseHash } from '../src/lib/router';
 
 const ts = '2026-01-05T10:00:00.000Z';
@@ -27,6 +27,16 @@ const meter = (site: string, value: number, online = true) =>
 describe('power', () => {
   it('leaves offline devices out of the sum', () => {
     expect(sumPower([meter('a', 500), meter('b', 900, false)]).gridW).toBe(500);
+  });
+
+  it('does not add a sub-meter, whose power the smart meter already includes', () => {
+    const tenant = device('tenant', 'a', {
+      type: 'sub_meter',
+      latest: { sub_meter_power_w: { value: 300, ts } },
+    });
+    expect(sumPower([meter('a', 500), tenant])).toEqual({ gridW: 500, solarW: 0, heatPumpW: 0, evW: 0 });
+    expect(hasCurrentPower(tenant)).toBe(false);
+    expect([meter('a', 500), meter('a', 500, false)].map(hasCurrentPower)).toEqual([true, false]);
   });
 
   it('balances supply and use while importing', () => {

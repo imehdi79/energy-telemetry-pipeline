@@ -1,4 +1,4 @@
-import { DEVICE_METRICS, METRICS } from '@etp/contracts';
+import { DEVICE_METRICS, METRICS, onlineWithinMs } from '@etp/contracts';
 import type {
   AnomalyEvent,
   DeviceDto,
@@ -11,8 +11,6 @@ import type {
 import type { DeviceInfo } from '@etp/devices';
 import type { AnomalyQuery, TimeRange } from '../source';
 import { DAY_MS, SeriesHistory } from './history';
-
-const ONLINE_WITHIN_MS = 120_000;
 
 interface StoredDevice {
   dto: Omit<DeviceDto, 'online'>;
@@ -64,7 +62,7 @@ export class DemoStore {
   listDevices(now: number): DeviceDto[] {
     return [...this.devices.values()].map(({ dto }) => ({
       ...dto,
-      online: now - Date.parse(dto.lastSeen) < ONLINE_WITHIN_MS,
+      online: now - Date.parse(dto.lastSeen) < onlineWithinMs(dto.source),
     }));
   }
 

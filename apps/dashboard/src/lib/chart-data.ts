@@ -83,8 +83,10 @@ const HEADLINE_METRICS: Metric[] = [
   'pv_power_w',
   'electrical_power_w',
   'charging_power_w',
+  'sub_meter_power_w',
   'temperature_c',
   'contact_open',
+  'sub_meter_energy_kwh',
   'energy_import_kwh',
 ];
 

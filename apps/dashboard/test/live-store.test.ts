@@ -104,6 +104,12 @@ describe('merging REST and stream', () => {
     expect(mergeDevice(listed, undefined, Date.parse(at(5)) + 121_000).online).toBe(false);
   });
 
+  it('gives a radio sensor an hour before it counts as offline', () => {
+    const sensor: DeviceDto = { ...listed, source: 'enocean' };
+    expect(mergeDevice(sensor, undefined, Date.parse(at(5)) + 30 * 60_000).online).toBe(true);
+    expect(mergeDevice(sensor, undefined, Date.parse(at(5)) + 61 * 60_000).online).toBe(false);
+  });
+
   it('adds live anomalies that pass the filter, once', () => {
     const live = [anomaly('b', 9), anomaly('c', 8, { kind: 'flatline' }), anomaly('a', 1)];
     const merged = mergeAnomalies([anomaly('a', 1)], live, { kind: 'spike' });

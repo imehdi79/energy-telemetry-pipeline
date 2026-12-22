@@ -12,6 +12,7 @@ const VECTORS = {
   temperatureHumidity: '55000a0701eba5007d7d0a0181a3f20001ffffffff460095',
   humidityOnly: '55000a0701eba5007d00080181a3f20001ffffffff46009e',
   energy: '55000a0701eba5003039090181a3f20001ffffffff460003',
+  energyTariff1: '55000a0701eba5003039190181a3f20001ffffffff46007c',
   power: '55000a0701eba50005dc0c0181a3f20001ffffffff4600bf',
   contactOpen: '55000707017ad5080181a3f20001ffffffff4600b2',
   contactClosed: '55000707017ad5090181a3f20001ffffffff460026',
@@ -36,9 +37,9 @@ describe('decodeTelegram', () => {
     ['A5-04-01', VECTORS.temperatureHumidity, 'environment_sensor', { humidity_pct: 50, temperature_c: 20 }],
     ['A5-04-01', VECTORS.humidityOnly, 'environment_sensor', { humidity_pct: 50 }],
     // 0x003039 = 12345, divisor 10
-    ['A5-12-01', VECTORS.energy, 'smart_meter', { energy_import_kwh: 1234.5 }],
+    ['A5-12-01', VECTORS.energy, 'sub_meter', { sub_meter_energy_kwh: 1234.5 }],
     // 0x0005DC = 1500, divisor 1
-    ['A5-12-01', VECTORS.power, 'smart_meter', { active_power_w: 1500 }],
+    ['A5-12-01', VECTORS.power, 'sub_meter', { sub_meter_power_w: 1500 }],
     ['D5-00-01', VECTORS.contactOpen, 'environment_sensor', { contact_open: 1 }],
     ['D5-00-01', VECTORS.contactClosed, 'environment_sensor', { contact_open: 0 }],
   ] as const)('reads %s from %s', (eep, hex, type, metrics) => {
@@ -52,6 +53,7 @@ describe('decodeTelegram', () => {
     ['RORG of another profile', VECTORS.contactOpen, 'A5-02-05', /RORG 0xD5 does not match EEP A5-02-05/],
     ['another packet type', VECTORS.otherPacketType, 'D5-00-01', /packet type 2/],
     ['a value outside the scale', VECTORS.humidityOutOfScale, 'A5-04-01', /humidity byte 251/],
+    ['a tariff other than 0', VECTORS.energyTariff1, 'A5-12-01', /tariff 1 is not supported/],
     ['a wrong header checksum', VECTORS.temperature.replace('01eb', '01ea'), 'A5-02-05', /header CRC/],
     ['a wrong data checksum', VECTORS.temperature.replace(/8b$/, '8c'), 'A5-02-05', /data CRC/],
     ['a flipped payload bit', VECTORS.temperature.replace('7f08', '7e08'), 'A5-02-05', /data CRC/],
@@ -91,10 +93,10 @@ describe('encodeTelegram', () => {
   it.each([
     ['A5-02-05', 'temperature_c', 0, 40, 40 / 255 / 2 + 0.005],
     ['A5-04-01', 'humidity_pct', 0, 100, 0.2 + 0.05],
-    ['A5-12-01', 'energy_import_kwh', 0, 16_777, 0.0005],
-    ['A5-12-01', 'energy_import_kwh', 16_778, 167_772, 0.005],
-    ['A5-12-01', 'energy_import_kwh', 1_677_722, 16_777_215, 0.5],
-    ['A5-12-01', 'active_power_w', 0, 16_777, 0.0005],
+    ['A5-12-01', 'sub_meter_energy_kwh', 0, 16_777, 0.0005],
+    ['A5-12-01', 'sub_meter_energy_kwh', 16_778, 167_772, 0.005],
+    ['A5-12-01', 'sub_meter_energy_kwh', 1_677_722, 16_777_215, 0.5],
+    ['A5-12-01', 'sub_meter_power_w', 0, 16_777, 0.0005],
   ] as const)('keeps %s %s within half a step (%d to %d)', (eep, metric, min, max, tolerance) => {
     for (let i = 0; i <= 500; i++) {
       const value = min + ((max - min) * i) / 500;
@@ -109,7 +111,8 @@ describe('encodeTelegram', () => {
       encodeTelegram({ eep, senderId, metrics });
     expect(encode('A5-02-05', { temperature_c: -1 })).toThrow(/outside 0..40/);
     expect(encode('A5-02-05', {})).toThrow(/required/);
-    expect(encode('A5-12-01', { active_power_w: -200 })).toThrow(/outside/);
+    expect(encode('A5-12-01', { sub_meter_power_w: -200 })).toThrow(/outside/);
+    expect(encode('A5-12-01', { sub_meter_power_w: 1, sub_meter_energy_kwh: 1 })).toThrow(/either/);
     expect(() => encodeTelegram({ eep: 'D5-00-01', senderId: '12', metrics: { contact_open: 1 } })).toThrow(
       /8 hex digits/,
     );

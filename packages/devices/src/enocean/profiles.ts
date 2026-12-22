@@ -66,23 +66,32 @@ const temperatureHumidity: Profile = {
 const CURRENT_VALUE = 0x04;
 const MAX_24_BIT = 0xff_ffff;
 
-/** A5-12-01: a 24-bit reading, divided by 10^DB0[1..0]. DB0.2 selects cumulative kWh or current W. */
+/**
+ * A5-12-01: a 24-bit reading, divided by 10^DB0[1..0]. DB0.2 selects cumulative kWh or current W, and
+ * DB0[7..4] is the tariff. Only tariff 0 is read: each tariff has its own counter, and mixed into one series
+ * they would jump back and forth.
+ */
 const electricityMeter: Profile = {
   rorg: RORG_4BS,
   payloadLength: 4,
-  type: 'smart_meter',
+  type: 'sub_meter',
   decode: (payload) => {
     const [high, middle, low, flags] = payload as [number, number, number, number];
+    const tariff = flags >> 4;
+    if (tariff !== 0) return { ok: false, error: `tariff ${tariff} is not supported, only tariff 0` };
     const digits = flags & 0x03;
     const value = round((high * 0x1_0000 + middle * 0x100 + low) / 10 ** digits, digits);
     return {
       ok: true,
-      value: flags & CURRENT_VALUE ? { active_power_w: value } : { energy_import_kwh: value },
+      value: flags & CURRENT_VALUE ? { sub_meter_power_w: value } : { sub_meter_energy_kwh: value },
     };
   },
   encode: (metrics) => {
-    const isPower = metrics.active_power_w !== undefined;
-    const value = required(metrics, isPower ? 'active_power_w' : 'energy_import_kwh', 0, MAX_24_BIT);
+    const isPower = metrics.sub_meter_power_w !== undefined;
+    if (isPower && metrics.sub_meter_energy_kwh !== undefined) {
+      throw new RangeError('one telegram carries either power or energy, not both');
+    }
+    const value = required(metrics, isPower ? 'sub_meter_power_w' : 'sub_meter_energy_kwh', 0, MAX_24_BIT);
     // The finest divisor that still fits into 24 bits keeps the most precision.
     const digits = [3, 2, 1].find((d) => Math.round(value * 10 ** d) <= MAX_24_BIT) ?? 0;
     const raw = Math.round(value * 10 ** digits);

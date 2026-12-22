@@ -104,6 +104,7 @@ export function toMillis(ts: string | number): number {
 
 export const DEVICE_TYPE_LABELS: Record<DeviceType, string> = {
   smart_meter: 'Smart meter',
+  sub_meter: 'Sub-meter',
   solar_inverter: 'Solar inverter',
   heat_pump: 'Heat pump',
   ev_charger: 'EV charger',

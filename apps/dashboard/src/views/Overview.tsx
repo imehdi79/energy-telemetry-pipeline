@@ -8,7 +8,7 @@ import { SiteCard } from '../components/SiteCard';
 import { Empty, LoadError, Loading } from '../components/StateMessage';
 import { FLEET_SERIES, fleetChart, maxGapFor } from '../lib/chart-data';
 import { formatPower, formatSite } from '../lib/format';
-import { balance, summariseSites, sumPower } from '../lib/power';
+import { balance, hasCurrentPower, summariseSites, sumPower } from '../lib/power';
 import type { PowerNow } from '../lib/power';
 import { parseRange, rangeOptions, RANGES } from '../lib/ranges';
 import type { RangeKey } from '../lib/ranges';
@@ -29,7 +29,7 @@ export function Overview({ params }: { params: URLSearchParams }) {
     [devices, siteId],
   );
   const power = useMemo(() => sumPower(shown), [shown]);
-  const anyOnline = shown.some((device) => device.online);
+  const anyPower = shown.some(hasCurrentPower);
 
   return (
     <>
@@ -61,12 +61,14 @@ export function Overview({ params }: { params: URLSearchParams }) {
             : 'No device has reported yet. Values appear here as soon as the first message is stored.'}
         </Empty>
       )}
-      {shown.length > 0 && !anyOnline && (
-        <Empty>No device has reported in the last two minutes, so there is no current power to show.</Empty>
+      {shown.length > 0 && !anyPower && (
+        <Empty>
+          No meter, inverter, heat pump or charger is online, so there is no current power to show.
+        </Empty>
       )}
-      {anyOnline && <PowerBalance power={power} />}
+      {anyPower && <PowerBalance power={power} />}
 
-      <FleetChart range={range} siteId={siteId} live={anyOnline ? power : null} />
+      <FleetChart range={range} siteId={siteId} live={anyPower ? power : null} />
 
       <div className="overview-columns">
         <section aria-labelledby="sites-heading">

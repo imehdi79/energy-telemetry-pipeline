@@ -8,12 +8,18 @@ export interface PowerNow {
   evW: number;
 }
 
+/** Sub-meters are missing on purpose: the meter at the grid connection already includes them. */
 const POWER_METRICS: [Metric, keyof PowerNow][] = [
   ['active_power_w', 'gridW'],
   ['pv_power_w', 'solarW'],
   ['electrical_power_w', 'heatPumpW'],
   ['charging_power_w', 'evW'],
 ];
+
+/** False for sensors and sub-meters, which say nothing about the power of a site. */
+export function hasCurrentPower({ online, latest }: DeviceDto): boolean {
+  return online && POWER_METRICS.some(([metric]) => latest[metric] !== undefined);
+}
 
 /** Offline devices are left out: their last value says nothing about the present. */
 export function sumPower(devices: DeviceDto[]): PowerNow {

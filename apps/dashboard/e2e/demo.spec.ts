@@ -44,6 +44,16 @@ test('filters devices and opens one with a chart per metric', async ({ page }) =
   await expect(page.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('lists the sub-meters with their own charts', async ({ page }) => {
+  await page.goto('./#/devices?type=sub_meter');
+  await expect(page.getByText('5 of 55 devices')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Sub-meter', exact: true })).toHaveCount(5);
+  await page.getByRole('row').nth(1).getByRole('link').click();
+  for (const metric of ['Sub-meter power', 'Sub-meter energy']) {
+    await expect(page.getByRole('group', { name: new RegExp(`^${metric} of eo-.+, chart$`) })).toBeVisible();
+  }
+});
+
 test('shows the offline device', async ({ page }) => {
   await page.goto('./#/devices');
   await page.getByRole('button', { name: 'Offline' }).click();

@@ -1,6 +1,19 @@
 import type { AnomalyEvent, ReadingEvent } from './messages.js';
 import type { DeviceType, Metric } from './metrics.js';
 
+const MINUTE_MS = 60_000;
+
+const ONLINE_WITHIN_MS: Record<ReadingEvent['source'], number> = {
+  json: 2 * MINUTE_MS,
+  // Battery and solar powered radio sensors report every 10 to 30 minutes; one lost telegram is normal.
+  enocean: 60 * MINUTE_MS,
+};
+
+/** A device counts as online for this long after its last reading. */
+export function onlineWithinMs(source: ReadingEvent['source']): number {
+  return ONLINE_WITHIN_MS[source];
+}
+
 /** Response shapes of the read API. The dashboard and the browser demo implement against these. */
 export interface DeviceDto {
   deviceId: string;
@@ -9,7 +22,7 @@ export interface DeviceDto {
   source: ReadingEvent['source'];
   firstSeen: string;
   lastSeen: string;
-  /** Seen within the last two minutes. */
+  /** Seen within `onlineWithinMs(source)`. */
   online: boolean;
   latest: Partial<Record<Metric, { value: number; ts: string }>>;
 }

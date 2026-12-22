@@ -185,6 +185,10 @@ export const READINGS: Record<Role, (context: ReadingContext) => Metrics> = {
     return { temperature_c: temperatureC, humidity_pct: humidityPct };
   },
   window: ({ snapshot, deviceSeed }) => ({ contact_open: windowOpen(deviceSeed, snapshot.timeMs) ? 1 : 0 }),
-  tenantMeter: ({ state }) => ({ energy_import_kwh: state.tenantKwh }),
+  // Counter and current power travel in separate telegrams, so each reading is one or the other.
+  tenantMeter: ({ state, snapshot, deviceSeed }) =>
+    hash01(deviceSeed, snapshot.timeMs) < 0.5
+      ? { sub_meter_power_w: snapshot.householdW * TENANT_SHARE }
+      : { sub_meter_energy_kwh: state.tenantKwh },
   cellar: ({ snapshot, deviceSeed }) => ({ temperature_c: cellarTemperature(deviceSeed, snapshot.timeMs) }),
 };

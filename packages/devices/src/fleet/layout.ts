@@ -16,7 +16,7 @@ export const ROLES: Record<Role, Connection> = {
   outdoor: { kind: 'json', type: 'environment_sensor', label: 'outdoor' },
   room: { kind: 'enocean', type: 'environment_sensor', eep: 'A5-04-01' },
   window: { kind: 'enocean', type: 'environment_sensor', eep: 'D5-00-01' },
-  tenantMeter: { kind: 'enocean', type: 'smart_meter', eep: 'A5-12-01' },
+  tenantMeter: { kind: 'enocean', type: 'sub_meter', eep: 'A5-12-01' },
   cellar: { kind: 'enocean', type: 'environment_sensor', eep: 'A5-02-05' },
 };
 

@@ -5,6 +5,7 @@ import {
   METRIC_NAMES,
   METRICS,
   mqttTopic,
+  onlineWithinMs,
   parseMqttTopic,
   readingEventSchema,
   readingId,
@@ -67,6 +68,11 @@ describe('reading events', () => {
     expect(readingEventSchema.safeParse(event).success).toBe(true);
     expect(readingEventSchema.safeParse({ ...event, ts: '2026-12-20T12:00:00+01:00' }).success).toBe(false);
   });
+});
+
+it('gives radio sensors more time than wired devices before they count as offline', () => {
+  expect(onlineWithinMs('json')).toBe(120_000);
+  expect(onlineWithinMs('enocean')).toBe(3_600_000);
 });
 
 describe('metric catalogue', () => {

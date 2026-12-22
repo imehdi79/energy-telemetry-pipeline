@@ -1,7 +1,6 @@
+import { onlineWithinMs } from '@etp/contracts';
 import type { AnomalyEvent, AnomalyKind, DeviceDto, Metric } from '@etp/contracts';
 import type { LiveDevice } from './live-store';
-
-const ONLINE_WITHIN_MS = 120_000;
 
 export function mergeDevice(device: DeviceDto, live: LiveDevice | undefined, now: number): DeviceDto {
   const latest: DeviceDto['latest'] = { ...device.latest };
@@ -13,7 +12,7 @@ export function mergeDevice(device: DeviceDto, live: LiveDevice | undefined, now
     if (!known || known.ts < reading.ts) latest[metric] = reading;
   }
   const lastSeen = live && live.lastSeen > device.lastSeen ? live.lastSeen : device.lastSeen;
-  return { ...device, latest, lastSeen, online: now - Date.parse(lastSeen) < ONLINE_WITHIN_MS };
+  return { ...device, latest, lastSeen, online: now - Date.parse(lastSeen) < onlineWithinMs(device.source) };
 }
 
 export function mergeAnomalies(

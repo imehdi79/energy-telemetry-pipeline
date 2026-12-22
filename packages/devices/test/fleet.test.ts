@@ -70,6 +70,22 @@ describe('fleet', () => {
     }
   });
 
+  it('counts the tenant once: the sub-meter is part of what the smart meter shows', () => {
+    const fleet = createFleet({ seed: 3 });
+    const tenant = fleet.devices.find((d) => d.siteId === 'kiel' && d.type === 'sub_meter')!;
+    const seen = new Set<string>();
+    for (let i = 0; i < 288; i++) {
+      const messages = fleet.tick(new Date(START + i * 5 * MINUTE));
+      const { metrics } = messages.find((m) => m.deviceId === tenant.deviceId)!.reading;
+      Object.keys(metrics).forEach((metric) => seen.add(metric));
+      const household = fleet.snapshot('kiel')!.householdW;
+      if (metrics.sub_meter_power_w !== undefined) expect(metrics.sub_meter_power_w).toBeLessThan(household);
+      const gridMeters = messages.filter((m) => m.siteId === 'kiel' && 'active_power_w' in m.reading.metrics);
+      expect(gridMeters.map((m) => m.deviceId)).toEqual(['kiel-meter-1']);
+    }
+    expect(seen).toEqual(new Set(['sub_meter_power_w', 'sub_meter_energy_kwh']));
+  });
+
   it('counts energy that matches the power, and never backwards', () => {
     const ticks = run({ seed: 4 }, 2 * 1440, MINUTE);
     const series = (device: string, metric: Metric) =>
