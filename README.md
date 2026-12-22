@@ -53,7 +53,7 @@ and 0.5% are broken, and about twelve times an hour a device develops a fault fo
 - **Refuses bad input with a reason.** Broken JSON, impossible values, wrong checksums or clocks that are days
   off go to a dead-letter topic with the original bytes. After a fix, `replay-dlq` sends them through again.
 - **Speaks EnOcean.** Telegrams arrive as raw ESP3 packets. The codec checks both CRCs and decodes four
-  equipment profiles: temperature (A5-02-05), temperature and humidity (A5-04-01), electricity meter
+  equipment profiles: temperature (A5-02-05), temperature and humidity (A5-04-01), electricity sub-meter
   (A5-12-01) and door contact (D5-00-01).
 - **Finds faults.** A Python service watches for jumps, frozen sensors, heat pumps with a poor coefficient of
   performance, and grid frequency outside its band.
@@ -135,10 +135,15 @@ Without the three `TEST_` variables the integration tests are skipped. With the 
 
 - All devices are simulated. The detector's thresholds were tuned on the same device models, so they say
   nothing yet about real hardware.
-- The API has no login and should not be exposed as it is. MQTT has a password on Kubernetes and none in the
-  local Compose setup.
-- Kafka, Mosquitto and TimescaleDB run as single nodes. The guarantee covers crashes and restarts, not a lost
-  disk.
+- The API has no login of its own. The Helm chart puts basic authentication in front of the ingress by default;
+  that is one shared door, not user management. If you publish it any other way, add a login there. MQTT has a
+  password on Kubernetes and none in the local Compose setup.
+- "Nothing is lost" starts at Kafka. Before that, the MQTT broker holds a message until `ingest` has passed it
+  on, and it writes its queue to disk about every 6 seconds. If the broker itself is killed, messages it
+  acknowledged after the last write and had not passed on yet are lost. Its queue holds 300,000 messages or
+  80 MB; when it is full, new messages are dropped although the device gets an acknowledgement.
+- Kafka, Mosquitto and TimescaleDB run as single nodes, so a lost disk is lost data. There are scripts for
+  backup and restore in `deploy/scripts`.
 - The detector keeps its state in memory and warms up again after a restart.
 - CI installs the chart on a throwaway cluster. The production Terraform environment is validated and planned,
   not applied.

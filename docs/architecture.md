@@ -37,6 +37,11 @@ exactly once.
    `ON CONFLICT DO NOTHING`. The time comes from the device, never from a server, so a repeated message
    always hits the same key.
 
+The MQTT broker is the one hop that acknowledges before the message is on disk. It saves its queue every 5
+seconds and on a normal stop. A crash of the broker can lose what it acknowledged in about the last 6 seconds
+and had not delivered yet. Crashes of `ingest`, Kafka or `writer` lose nothing, as long as the broker's queue
+does not fill up in the meantime.
+
 Messages that can never be processed go to `telemetry.dlq.v1` with a reason and the untouched payload, and
 are then acknowledged. A poison message therefore cannot block a partition.
 
@@ -50,8 +55,7 @@ are then acknowledged. A poison message therefore cannot block a partition.
 `ingest` subscribes with `$share/ingest/telemetry/v1/+/+/readings` and `.../enocean`. MQTT.js handles the
 messages of one connection one after another, waiting for each acknowledgement, so `ingest` opens
 `MQTT_CONNECTIONS` connections and lets the producer batch across them. The broker keeps a session for 24
-hours, so an instance that comes back under the same client id gets what it missed. Packets above 256 KiB are
-refused by the broker.
+hours, so an instance that comes back under the same client id gets what it missed. The broker refuses packets above 260,000 bytes: it closes the connection without an acknowledgement.
 
 EnOcean telegrams have no timestamp and no sequence number. The gateway's `receivedAt` becomes `ts`, `seq`
 is null, and the device id is `eo-` plus the sender id in lower-case hex, for example `eo-0181a3f2`.
@@ -98,7 +102,8 @@ instance for the live stream, which starts at the end and commits nothing.
 | `simulator` | `node apps/simulator/dist/main.js run`       | 4004      | A fleet of devices, with faults on purpose            |
 | `dashboard` | static files (nginx)                         | 8080      | React; proxies `/api` to `api`                        |
 
-Every service serves `/health/live`, `/health/ready` and `/metrics` on its port, and shuts down cleanly on
+Every service serves `/health/live`, `/health/ready` and `/metrics` on its port. `api` stays ready without
+Kafka and reports `degraded`, because only the live stream and `/api/pipeline` need it. Every service shuts down cleanly on
 SIGTERM: stop taking work, finish what is in flight, commit, disconnect. On Kubernetes, `migrate` runs as an
 init container of `api` and `writer`; a database lock lets only one of them do the work.
 
@@ -123,12 +128,17 @@ End-to-end latency is the time from the device's timestamp to the database commi
 arrived more than 60 seconds late are left out, because they measure the device's connection and not the
 pipeline. A backlog inside the pipeline does count.
 
+A device is `online` when it was seen within the last 2 minutes, or 60 minutes for EnOcean sensors, which run
+on batteries or light and send rarely.
+
 ## Replaying dead letters
 
 `replay-dlq` reads the dead-letter topic from where the last run stopped, validates each message again and
 sends the ones that now pass to `telemetry.readings.v1`. What is still invalid is reported and not written
 again. `--dry-run` only reports, `--reason=<reason>` picks one reason, and `--from-beginning` starts over;
-the first two do not move the saved position.
+the first two do not move the saved position. When a replayed reading is older than the 8 days that the
+refresh policies cover, the command waits until it is stored and then refreshes the affected hours of both
+aggregates.
 
 ## Settings
 
@@ -139,7 +149,7 @@ the first two do not move the saved position.
 | `MQTT_CLIENT_ID`                 | `ingest-0` (must be stable per instance)                  | ingest                       |
 | `MQTT_CONNECTIONS`               | `64`                                                      | ingest                       |
 | `KAFKA_BROKERS`                  | `localhost:9092`                                          | ingest, writer, api, anomaly |
-| `DATABASE_URL`                   | `postgres://telemetry:telemetry@localhost:5432/telemetry` | writer, api, migrate         |
+| `DATABASE_URL`                   | `postgres://telemetry:telemetry@localhost:5432/telemetry` | writer, api, migrate, replay |
 | `HTTP_PORT`                      | per service, see above                                    | all                          |
 | `LOG_LEVEL`                      | `info`                                                    | all                          |
 | `CORS_ORIGIN`                    | unset (same origin)                                       | api                          |
