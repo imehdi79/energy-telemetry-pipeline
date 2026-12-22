@@ -5,7 +5,7 @@ live dashboard: MQTT, Kafka, TimescaleDB.
 
 [![CI](https://github.com/imehdi79/energy-telemetry-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/imehdi79/energy-telemetry-pipeline/actions/workflows/ci.yml)
 
-**[Open the demo](https://imehdi79.github.io/energy-telemetry-pipeline/)**. It runs the dashboard with the
+**[Open the demo](https://mehdify.com/energy-telemetry-pipeline/)**. It runs the dashboard with the
 project's device models in your browser, without a backend. The full pipeline starts with one command, see
 below.
 
@@ -74,7 +74,25 @@ Every push runs against real Kafka, Mosquitto and TimescaleDB:
 | Kubernetes | Applies the Terraform module to a k3s cluster, runs `helm test`, upgrades, checks that data still flows    |
 | Dashboard  | Playwright against the demo and against the running stack, with accessibility checks                       |
 
-<!-- bench -->
+Results of [one of these runs](https://github.com/imehdi79/energy-telemetry-pipeline/actions/runs/51103833213)
+(22 December 2026). Each service was killed four times while 300 messages per second arrived:
+
+| Killed   | Values compared | Lost | Stored twice | Arrived again and skipped | First new row after a restart |
+| -------- | --------------: | ---: | -----------: | ------------------------: | ----------------------------: |
+| `writer` |          39,279 |    0 |            0 |                        61 |                         4–5 s |
+| `ingest` |          39,279 |    0 |            0 |                       189 |                           1 s |
+| Kafka    |          98,183 |    0 |            0 |                    26,513 |                       24–25 s |
+
+Kafka takes longest because the broker has to start and the consumer group has to form again. Why so much is
+read twice then is explained in [decision 10](docs/decisions.md).
+
+| Benchmark                                                   |                             Result |
+| ----------------------------------------------------------- | ---------------------------------: |
+| Throughput, MQTT publish to stored row, median of 3 runs    |   2,692 messages/s, 5,874 values/s |
+| Latency at 200 messages/s, device timestamp to readable row | 159 ms p50, 252 ms p95, 273 ms p99 |
+
+That is one GitHub-hosted runner with 4 cores and 16 GB, with the load generator, both brokers, the database
+and all services on it, and one instance of each. It is a regression check, not a sizing guide.
 
 ## How it is built
 
