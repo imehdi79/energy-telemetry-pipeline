@@ -5,7 +5,16 @@ import type { DeviceType, Metric } from './metrics.js';
 const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const timestamp = z.iso.datetime({ offset: true });
 /** Normalised to UTC with milliseconds, so the same instant is always the same string (and the same key). */
-const utcTimestamp = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+const utcTimestamp = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  .refine(isRealInstant, 'not a real date');
+
+/** The pattern alone would let `2026-02-30` or `2026-13-01` through, which the database then refuses. */
+function isRealInstant(value: string): boolean {
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && date.toISOString() === value;
+}
 
 type Values = Partial<Record<Metric, number>>;
 

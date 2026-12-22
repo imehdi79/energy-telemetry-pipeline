@@ -5,7 +5,14 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/coverage/**', '**/playwright-report/**', '**/test-results/**', '**/.venv/**'],
+    ignores: [
+      '**/dist/**',
+      '**/dist-demo/**',
+      '**/coverage/**',
+      '**/playwright-report/**',
+      '**/test-results/**',
+      '**/.venv/**',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
