@@ -1,0 +1,42 @@
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      minor: { update-types: [minor, patch] }
+
+  - package-ecosystem: pip
+    directory: /services/anomaly
+    schedule: { interval: weekly }
+    groups:
+      minor: { update-types: [minor, patch] }
+
+  - package-ecosystem: docker
+    directory: /docker
+    schedule: { interval: weekly }
+    ignore:
+      # Major versions of the runtimes are changed by hand, together with .nvmrc and pyproject.toml.
+      - { dependency-name: node, update-types: ['version-update:semver-major'] }
+      - {
+          dependency-name: python,
+          update-types: ['version-update:semver-major', 'version-update:semver-minor'],
+        }
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+    ignore:
+      # A new PostgreSQL major version cannot read the old data directory.
+      - { dependency-name: timescale/timescaledb, update-types: ['version-update:semver-major'] }
+
+  - package-ecosystem: terraform
+    directories: [/deploy/terraform/environments/*, /deploy/terraform/modules/*]
+    schedule: { interval: monthly }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ['*'] }
