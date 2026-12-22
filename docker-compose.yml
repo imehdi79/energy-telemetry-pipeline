@@ -43,7 +43,7 @@ services:
     mem_limit: 256m
 
   kafka:
-    image: apache/kafka:4.1.0
+    image: apache/kafka:4.3.1
     restart: unless-stopped
     ports: ['127.0.0.1:9094:9094']
     environment:
