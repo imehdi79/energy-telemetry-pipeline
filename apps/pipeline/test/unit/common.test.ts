@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { usage } from '../../src/cli/commands.js';
 import { ConfigError, ingestConfigSchema, loadConfig, writerConfigSchema } from '../../src/common/config.js';
+import { createLogger } from '../../src/common/logger.js';
 import { backoffDelay, retry, RetryAbandonedError } from '../../src/common/retry.js';
 import { SingleFlightCache } from '../../src/common/single-flight-cache.js';
 import { pendingMigrations } from '../../src/database/migrate.js';
+import { hourRanges } from '../../src/database/refresh-aggregates.js';
 import { MIGRATIONS } from '../../src/database/migrations/index.js';
 import { lagOf, partitionPositions } from '../../src/kafka/lag.js';
 import { HealthRegistry } from '../../src/operations/health-registry.js';
@@ -55,6 +57,14 @@ describe('retry', () => {
       signal: new AbortController().signal,
     });
     await expect(attempt).rejects.toMatchObject({ name: 'RetryAbandonedError', cause });
+  });
+
+  it('makes the first attempt even if the signal has fired already, but no second one', async () => {
+    const signal = AbortSignal.abort();
+    await expect(retry(() => Promise.resolve('done'), { ...options, signal })).resolves.toBe('done');
+    const operation = vi.fn().mockRejectedValue(new Error('no'));
+    await expect(retry(operation, { ...options, signal })).rejects.toBeInstanceOf(RetryAbandonedError);
+    expect(operation).toHaveBeenCalledTimes(1);
   });
 
   it('stops waiting when the signal fires', async () => {
@@ -109,14 +119,38 @@ describe('migrations', () => {
 });
 
 describe('HealthRegistry', () => {
+  const create = () => new HealthRegistry(createLogger('test', 'silent'));
+
   it('reports the failing dependency, and a shutdown', async () => {
-    const health = new HealthRegistry();
+    const health = create();
     health.add('kafka', () => undefined);
     expect(await health.report()).toEqual({ status: 'ready', checks: { kafka: 'ok' } });
     health.add('database', () => Promise.reject(new Error('refused')));
     expect(await health.report()).toMatchObject({ status: 'unavailable', checks: { database: 'refused' } });
     health.beginShutdown();
     expect((await health.report()).checks.process).toBe('shutting down');
+  });
+
+  it('is only degraded without an optional dependency, and does not wait long for it', async () => {
+    const health = create();
+    health.add('database', () => undefined);
+    health.add('kafka', () => new Promise(() => undefined), { required: false });
+    const started = performance.now();
+    expect(await health.report()).toMatchObject({ status: 'degraded', checks: { database: 'ok' } });
+    expect(performance.now() - started).toBeLessThan(900);
+    health.beginShutdown();
+    expect((await health.report()).status).toBe('unavailable');
+  });
+});
+
+describe('hourRanges', () => {
+  it('rounds to full hours and joins neighbours', () => {
+    const times = ['10:59:59.999', '03:10:00.000', '11:00:00.000', '10:00:00.000'];
+    const ranges = hourRanges(times.map((time) => Date.parse(`2026-12-01T${time}Z`)));
+    expect(ranges.map(({ from, to }) => `${from.toISOString()} ${to.toISOString()}`)).toEqual([
+      '2026-12-01T03:00:00.000Z 2026-12-01T04:00:00.000Z',
+      '2026-12-01T10:00:00.000Z 2026-12-01T12:00:00.000Z',
+    ]);
   });
 });
 

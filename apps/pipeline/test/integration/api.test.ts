@@ -194,6 +194,44 @@ describeIntegration('api', () => {
     });
   });
 
+  it('keeps battery-powered sensors online for longer than devices with a cable', async () => {
+    const seen = new Date(Date.now() - 20 * MINUTE);
+    const sensor: ReadingEvent = {
+      ...meterReading('eo-0181a3f2', seen, { temperature_c: 21 }),
+      type: 'environment_sensor',
+      source: 'enocean',
+      seq: null,
+    };
+    await environment.publisher.publish([
+      { topic: 'readings', event: sensor },
+      { topic: 'readings', event: meterReading('meter-quiet', seen) },
+    ]);
+    const online = async (id: string) => (await get<DeviceDto>(`/api/devices/${id}`)).body.online;
+    await vi.waitFor(
+      async () => {
+        expect(await online('eo-0181a3f2')).toBe(true);
+        expect(await online('meter-quiet')).toBe(false);
+      },
+      { timeout: 20_000, interval: 200 },
+    );
+  });
+
+  it('stays ready without Kafka, and only what needs Kafka fails', async () => {
+    const config = { ...environment.apiConfig, KAFKA_BROKERS: ['127.0.0.1:1'] };
+    const isolated = await startRole(ApiModule.forRoot(config, logger), (app) =>
+      configureApi(app, config, logger),
+    );
+    try {
+      const ready = await fetch(`${isolated.url}/health/ready`);
+      expect(ready.status).toBe(200);
+      expect(await ready.json()).toMatchObject({ status: 'degraded', checks: { database: 'ok' } });
+      expect((await fetch(`${isolated.url}/api/devices`)).status).toBe(200);
+      expect((await fetch(`${isolated.url}/api/pipeline`)).status).toBe(503);
+    } finally {
+      await isolated.stop();
+    }
+  });
+
   it('is ready while its dependencies are', async () => {
     expect((await get('/health/ready')).body).toEqual({
       status: 'ready',

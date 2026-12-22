@@ -25,7 +25,8 @@ export class ApiModule implements NestModule, OnApplicationShutdown {
     @Inject(HealthRegistry) health: HealthRegistry,
   ) {
     health.add('database', () => database.ping());
-    health.add('kafka', () => monitor.check());
+    // Only the live stream and /api/pipeline need Kafka. Failing here would take the whole API away with it.
+    health.add('kafka', () => monitor.check(), { required: false });
   }
 
   static forRoot(config: ApiConfig, logger: Logger): DynamicModule {

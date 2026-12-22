@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { METRICS } from '@etp/contracts';
+import { METRICS, onlineWithinMs } from '@etp/contracts';
 import type {
   AnomalyEvent,
   DeviceDto,
@@ -19,8 +19,6 @@ import {
   WRITER_STATUS_QUERY,
 } from './queries.js';
 import type { AnomaliesQuery, DevicesQuery, TimeRange } from './schemas.js';
-
-const ONLINE_WITHIN_MS = 2 * 60 * 1_000;
 
 /** Rows carry `Date` where the DTOs carry text. */
 type Dated<T, Keys extends keyof T> = Omit<T, Keys> & Record<Keys, Date>;
@@ -94,7 +92,7 @@ function toDevice({ latest, firstSeen, lastSeen, ...device }: DeviceRow, now: nu
     ...device,
     firstSeen: firstSeen.toISOString(),
     lastSeen: lastSeen.toISOString(),
-    online: now - lastSeen.getTime() <= ONLINE_WITHIN_MS,
+    online: now - lastSeen.getTime() <= onlineWithinMs(device.source),
     latest: Object.fromEntries(
       latest.map(({ metric, value, epoch }) => [
         metric,

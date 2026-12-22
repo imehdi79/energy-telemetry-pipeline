@@ -11,6 +11,16 @@ export async function produceRaw(environment: Environment, topic: string, values
   await producer.disconnect();
 }
 
+/** Makes a group that has no members read a topic from its beginning again. */
+export async function rewindGroup(environment: Environment, groupId: string, topic: string): Promise<void> {
+  const partitions = await environment.monitor.watermarks(topic);
+  const consumer = environment.kafka.consumer({ kafkaJS: { groupId, autoCommit: false } });
+  // Connected but not subscribed: it can commit for the group without joining it.
+  await consumer.connect();
+  await consumer.commitOffsets(partitions.map(({ partition }) => ({ topic, partition, offset: '0' })));
+  await consumer.disconnect();
+}
+
 /** Reads a topic from its beginning until `count` messages have arrived. */
 export async function readTopic(environment: Environment, topic: string, count: number): Promise<unknown[]> {
   const consumer = environment.kafka.consumer({

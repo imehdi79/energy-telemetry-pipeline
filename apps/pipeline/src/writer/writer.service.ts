@@ -77,11 +77,14 @@ export class WriterService implements OnApplicationBootstrap, OnModuleDestroy, O
 
   private async start(): Promise<void> {
     try {
-      this.consumer = await retry(() => this.subscribe(), {
+      const consumer = await retry(() => this.subscribe(), {
         ...BACKOFF,
         signal: this.stopped.signal,
         onRetry: (error, attempt) => this.logger.warn({ error, attempt }, 'could not subscribe yet'),
       });
+      // A shutdown that began meanwhile has not seen this consumer.
+      if (this.stopped.signal.aborted) return await consumer.disconnect();
+      this.consumer = consumer;
       this.logger.info({ group: this.group, topics: [...this.stores.keys()] }, 'writer started');
     } catch (error) {
       if (!(error instanceof RetryAbandonedError)) throw error;
@@ -142,6 +145,7 @@ export class WriterService implements OnApplicationBootstrap, OnModuleDestroy, O
     const values = batch.messages.map((message) => message.value);
     const { accepted, rejected } = parseRecords(store.schema, batch.topic, values, new Date());
     await this.persistently('database', () => store.store(accepted));
+    if (rejected.length === 0) return;
     await this.persistently('dead-letter topic', () =>
       this.publisher.publish(rejected.map((event) => ({ topic: 'deadLetter', event }))),
     );

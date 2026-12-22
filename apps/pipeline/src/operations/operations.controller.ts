@@ -21,7 +21,7 @@ export class OperationsController {
   @Get('health/ready')
   async ready(@Res() response: Response): Promise<void> {
     const report = await this.health.report();
-    response.status(report.status === 'ready' ? 200 : 503).json(report);
+    response.status(report.status === 'unavailable' ? 503 : 200).json(report);
   }
 
   @Get('metrics')

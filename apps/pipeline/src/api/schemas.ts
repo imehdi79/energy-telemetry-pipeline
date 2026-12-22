@@ -81,7 +81,7 @@ export const deviceSchema = z
     source: z.enum(['json', 'enocean']),
     firstSeen: instant,
     lastSeen: instant,
-    online: z.boolean().describe('Seen within the last two minutes'),
+    online: z.boolean().describe('Seen within the last 2 minutes (json) or 60 minutes (enocean)'),
     latest: z.partialRecord(metric, z.object({ value: z.number(), ts: instant })),
   })
   .meta({ id: 'Device' }) satisfies z.ZodType<DeviceDto>;

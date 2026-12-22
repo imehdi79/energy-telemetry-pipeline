@@ -1,14 +1,16 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { OutgoingEvent } from '../../src/kafka/event-publisher.js';
+import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WriterModule } from '../../src/writer/writer.module.js';
 import { createEnvironment, describeIntegration, logger, startRole } from './support/environment.js';
 import type { Environment, RunningRole } from './support/environment.js';
 import { meterReading, secondsAgo, spike } from './support/events.js';
-import { produceRaw, readDeadLetters } from './support/kafka.js';
+import { produceRaw, readDeadLetters, rewindGroup } from './support/kafka.js';
 
 const PATIENCE = { timeout: 40_000, interval: 100 };
 
@@ -64,14 +66,41 @@ describeIntegration('writer', () => {
   it('stores nothing twice after a crash between the database commit and the offset commit', async () => {
     const before = await totals();
     // The state such a crash leaves behind: all rows are there, but the group does not know it.
-    const admin = environment.kafka.admin();
-    await admin.connect();
-    await admin.deleteGroups([environment.names.group('writer')]);
-    await admin.disconnect();
+    const { names } = environment;
+    await rewindGroup(environment, names.group('writer'), names.topics.readings);
 
     await start();
     await caughtUp();
     expect(await totals()).toEqual({ stored: before.stored, duplicates: before.duplicates + 500 });
+  });
+
+  it('commits the batch that a shutdown finds in the middle of its transaction', async () => {
+    const before = await totals();
+    const blocker = new pg.Client({ connectionString: environment.env.DATABASE_URL });
+    await blocker.connect();
+    await blocker.query('BEGIN');
+    await blocker.query('LOCK TABLE writer_totals IN ACCESS EXCLUSIVE MODE');
+
+    await start();
+    await publishReadings([meterReading('shutdown', secondsAgo(1))]);
+    await vi.waitFor(async () => {
+      const waiting = await environment.sql(
+        `SELECT pid FROM pg_stat_activity
+          WHERE datname = current_database() AND application_name = 'etp-writer' AND wait_event_type = 'Lock'`,
+      );
+      expect(waiting).toHaveLength(1);
+    }, PATIENCE);
+    const stopped = writer!.stop();
+    writer = undefined;
+    // Long enough for the shutdown to reach the writer while its transaction still waits.
+    await sleep(300);
+    await blocker.query('ROLLBACK');
+    await blocker.end();
+    await stopped;
+
+    const positions = await environment.monitor.positions(environment.names.topics.readings);
+    expect(positions.every(({ position, end }) => position === end)).toBe(true);
+    expect(await totals()).toEqual({ stored: before.stored + 2, duplicates: before.duplicates });
   });
 
   it('keeps the newest value and never moves last_seen back', async () => {

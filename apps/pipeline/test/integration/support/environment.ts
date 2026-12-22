@@ -68,10 +68,8 @@ export async function createEnvironment() {
     },
     async cleanUp(): Promise<void> {
       await Promise.all([publisher.disconnect(), monitor.disconnect(), pool.end()]);
-      const admin = kafka.admin();
-      await admin.connect();
-      await admin.deleteTopics({ topics: Object.values(names.topics) });
-      await admin.disconnect();
+      // The topics stay. Deleting them would take the admin client, and the broker of a test run is thrown
+      // away with all its topics anyway.
       await onServer(`DROP DATABASE ${database} WITH (FORCE)`);
     },
   };

@@ -6,7 +6,10 @@ export interface BackoffOptions {
 }
 
 export interface RetryOptions extends BackoffOptions {
-  /** Ends the waiting early, for a shutdown or a lost connection. */
+  /**
+   * Ends the waiting early, for a shutdown or a lost connection. The first attempt is made in any case, so
+   * work that has begun can still be finished during a shutdown.
+   */
   signal: AbortSignal;
   /** Gives up once this much time has passed. Unlimited by default. */
   budgetMs?: number;
@@ -27,7 +30,6 @@ export function backoffDelay(attempt: number, { initialMs, maxMs }: BackoffOptio
 export async function retry<T>(operation: () => Promise<T>, options: RetryOptions): Promise<T> {
   const deadline = performance.now() + (options.budgetMs ?? Infinity);
   for (let attempt = 1; ; attempt += 1) {
-    if (options.signal.aborted) throw new RetryAbandonedError('stopped before the operation succeeded');
     try {
       return await operation();
     } catch (error) {
@@ -37,6 +39,7 @@ export async function retry<T>(operation: () => Promise<T>, options: RetryOption
       }
       options.onRetry(error, attempt, delayMs);
       await sleep(delayMs, undefined, { signal: options.signal }).catch(() => undefined);
+      if (options.signal.aborted) throw new RetryAbandonedError('stopped while waiting', { cause: error });
     }
   }
 }

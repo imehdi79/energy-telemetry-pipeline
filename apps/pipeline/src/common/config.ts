@@ -85,7 +85,7 @@ export const migrateConfigSchema = z.object({
 });
 export type MigrateConfig = z.infer<typeof migrateConfigSchema>;
 
-export const replayConfigSchema = z.object({ ...logging, ...kafka });
+export const replayConfigSchema = z.object({ ...logging, ...kafka, ...database });
 export type ReplayConfig = z.infer<typeof replayConfigSchema>;
 
 export type KafkaConfig = Pick<ReplayConfig, 'KAFKA_BROKERS' | 'KAFKA_TOPIC_PREFIX'>;

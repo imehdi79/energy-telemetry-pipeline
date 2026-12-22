@@ -9,9 +9,11 @@ import type { OutgoingEvent } from '../kafka/event-publisher.js';
 import { KafkaMonitor } from '../kafka/kafka-monitor.js';
 import type { PartitionPosition } from '../kafka/lag.js';
 import { CONSUMER_GROUPS, kafkaNames } from '../kafka/names.js';
+import { LateReadings } from './late-readings.js';
 import type { ReplayOptions } from './replay-options.js';
 import { reprocess } from './reprocess.js';
 
+const HOUR_MS = 60 * 60 * 1_000;
 const IDLE_TIMEOUT_MS = 60_000;
 const PUBLISH_RETRY = { initialMs: 200, maxMs: 2_000, budgetMs: 30_000 };
 
@@ -21,14 +23,17 @@ export interface ReplayReport {
   stillInvalid: Partial<Record<DlqReason, number>>;
   filteredOut: number;
   unreadable: number;
+  /** Hours whose aggregates were recomputed because the refresh policies do not reach that far back. */
+  refreshedHours: number;
 }
 
 /**
  * Reads the dead letters that exist now and publishes those that pass today's validation. Letters that are
  * still invalid are only reported: writing them back would make every replay find them again.
  *
- * The group moves on only after a complete run. With `reason` it stays where it is, because a commit would
- * also skip the letters that were filtered out. Reading a letter twice is harmless: storage is idempotent.
+ * The group moves on only after a complete run, which includes the aggregates of old readings. With `reason`
+ * it stays where it is, because a commit would also skip the letters that were filtered out. Reading a letter
+ * twice is harmless: storage is idempotent.
  */
 export async function replayDeadLetters(
   config: ReplayConfig,
@@ -40,7 +45,15 @@ export async function replayDeadLetters(
   const topic = names.topics.deadLetter;
   const groupId = names.group(CONSUMER_GROUPS.replay);
   const commit = !options.dryRun && options.reason === undefined;
-  const report: ReplayReport = { read: 0, accepted: 0, stillInvalid: {}, filteredOut: 0, unreadable: 0 };
+  const report: ReplayReport = {
+    read: 0,
+    accepted: 0,
+    stillInvalid: {},
+    filteredOut: 0,
+    unreadable: 0,
+    refreshedHours: 0,
+  };
+  const lateReadings = new LateReadings(config.DATABASE_URL, logger);
 
   const monitor = new KafkaMonitor(config, names, groupId);
   const publisher = new EventPublisher(kafka, names, logger);
@@ -51,7 +64,7 @@ export async function replayDeadLetters(
     const pending = positions.filter(({ position, end }) => position < end);
     if (pending.length === 0) return report;
 
-    await readUntilEnd({ kafka, topic, groupId, pending, commit }, async (messages) => {
+    const handle = async (messages: KafkaJS.KafkaMessage[]) => {
       const outgoing: OutgoingEvent[] = [];
       for (const { value, offset } of messages) {
         const outcome = reprocess(value, options.reason, config.KAFKA_TOPIC_PREFIX);
@@ -76,7 +89,13 @@ export async function replayDeadLetters(
         signal: new AbortController().signal,
         onRetry: (error, attempt) => logger.warn({ error, attempt }, 'publish failed, trying again'),
       });
-    });
+      for (const { topic: role, event } of outgoing) if (role === 'readings') lateReadings.add(event);
+    };
+    const complete = async () => {
+      const ranges = await lateReadings.refresh();
+      report.refreshedHours = ranges.reduce((sum, { from, to }) => sum + (+to - +from) / HOUR_MS, 0);
+    };
+    await readUntilEnd({ kafka, topic, groupId, pending, commit }, handle, complete);
     return report;
   } finally {
     await Promise.all([publisher.disconnect(), monitor.disconnect()]);
@@ -91,10 +110,14 @@ interface Source {
   commit: boolean;
 }
 
-/** Hands over all messages up to the `end` offsets taken at the start. Later arrivals wait for the next run. */
+/**
+ * Hands over all messages up to the `end` offsets taken at the start. Later arrivals wait for the next run.
+ * The offsets are committed at the very end, after `complete`.
+ */
 async function readUntilEnd(
   { kafka, topic, groupId, pending, commit }: Source,
   handle: (messages: KafkaJS.KafkaMessage[]) => Promise<void>,
+  complete: () => Promise<void>,
 ): Promise<void> {
   const consumer = kafka.consumer({
     kafkaJS: { groupId, fromBeginning: true, autoCommit: false, allowAutoTopicCreation: false },
@@ -129,9 +152,7 @@ async function readUntilEnd(
         );
         try {
           await handle(messages);
-          const reached = Math.min(end, Number(batch.lastOffset()) + 1);
-          if (commit) await consumer.commitOffsets([{ topic, partition, offset: String(reached) }]);
-          next.set(partition, reached);
+          next.set(partition, Math.min(end, Number(batch.lastOffset()) + 1));
         } catch (error) {
           done.reject(error);
           return;
@@ -142,6 +163,12 @@ async function readUntilEnd(
       },
     });
     await done.promise;
+    clearTimeout(watchdog);
+    await complete();
+    if (!commit) return;
+    await consumer.commitOffsets(
+      pending.map(({ partition, end }) => ({ topic, partition, offset: String(end) })),
+    );
   } finally {
     clearTimeout(watchdog);
     await consumer.disconnect();

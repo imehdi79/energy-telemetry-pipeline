@@ -64,11 +64,14 @@ export class LiveFeedService implements OnApplicationBootstrap, OnModuleDestroy 
 
   private async start(): Promise<void> {
     try {
-      this.consumer = await retry(() => this.subscribe(), {
+      const consumer = await retry(() => this.subscribe(), {
         ...BACKOFF,
         signal: this.stopped.signal,
         onRetry: (error, attempt) => this.logger.warn({ error, attempt }, 'live feed not connected yet'),
       });
+      // A shutdown that began meanwhile has not seen this consumer.
+      if (this.stopped.signal.aborted) return await consumer.disconnect();
+      this.consumer = consumer;
     } catch (error) {
       if (!(error instanceof RetryAbandonedError)) throw error;
     }

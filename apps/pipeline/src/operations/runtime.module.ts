@@ -26,7 +26,7 @@ export class RuntimeModule {
       { provide: KAFKA, useValue: kafka },
       { provide: KAFKA_NAMES, useValue: names },
       { provide: Registry, useValue: registry },
-      { provide: HealthRegistry, useValue: new HealthRegistry() },
+      { provide: HealthRegistry, useValue: new HealthRegistry(logger) },
       { provide: EventPublisher, useValue: new EventPublisher(kafka, names, logger) },
       {
         provide: KafkaMonitor,
