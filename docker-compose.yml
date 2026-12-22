@@ -80,7 +80,7 @@ services:
     mem_limit: 1g
 
   timescaledb:
-    image: timescale/timescaledb:2.22.1-pg17
+    image: timescale/timescaledb:2.32.3-pg17
     restart: unless-stopped
     ports: ['127.0.0.1:5432:5432']
     environment:
