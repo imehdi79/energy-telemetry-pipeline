@@ -49,7 +49,9 @@ are then acknowledged. A poison message therefore cannot block a partition.
 
 `ingest` subscribes with `$share/ingest/telemetry/v1/+/+/readings` and `.../enocean`. MQTT.js handles the
 messages of one connection one after another, waiting for each acknowledgement, so `ingest` opens
-`MQTT_CONNECTIONS` connections and lets the producer batch across them.
+`MQTT_CONNECTIONS` connections and lets the producer batch across them. The broker keeps a session for 24
+hours, so an instance that comes back under the same client id gets what it missed. Packets above 256 KiB are
+refused by the broker.
 
 EnOcean telegrams have no timestamp and no sequence number. The gateway's `receivedAt` becomes `ts`, `seq`
 is null, and the device id is `eo-` plus the sender id in lower-case hex, for example `eo-0181a3f2`.
@@ -77,6 +79,8 @@ instance for the live stream, which starts at the end and commits nothing.
 - `devices(device_id, site_id, type, source, first_seen, last_seen)`.
 - `latest_readings(device_id, metric, time, value)`: newest value per device and metric.
 - `anomalies(id, site_id, device_id, metric, kind, severity, time, value, expected, score, message, detected_at)`.
+- Late data shows up in the aggregates after the next refresh, which reaches 8 days back: every minute for
+  `readings_1m`, every 5 minutes for `readings_1h`.
 - `writer_stats(time, stored, duplicates, e2e_p95_ms)`: one row per batch, in the same transaction as the
   batch, so the counters are exact even after a crash.
 - `writer_totals(id, stored, duplicates)`: one row with the running totals.
@@ -95,7 +99,8 @@ instance for the live stream, which starts at the end and commits nothing.
 | `dashboard` | static files (nginx)                         | 8080      | React; proxies `/api` to `api`                        |
 
 Every service serves `/health/live`, `/health/ready` and `/metrics` on its port, and shuts down cleanly on
-SIGTERM: stop taking work, finish what is in flight, commit, disconnect.
+SIGTERM: stop taking work, finish what is in flight, commit, disconnect. On Kubernetes, `migrate` runs as an
+init container of `api` and `writer`; a database lock lets only one of them do the work.
 
 ## API
 
@@ -110,7 +115,20 @@ SIGTERM: stop taking work, finish what is in flight, commit, disconnect.
 | `GET /api/stream`                                             | SSE, see `StreamEvents`        |
 
 `resolution` is `auto` (default), `raw`, `1m` or `1h`. `auto` picks raw up to 30 minutes, minutes up to 24
-hours, and hours beyond. `from` and `to` default to the last hour. Errors are `application/problem+json`.
+hours, and hours beyond. `from` and `to` default to the last hour. A range may span up to 6 hours in raw,
+7 days in minutes and 366 days in hours; beyond that the answer is 400. Errors are
+`application/problem+json`, and 503 when the database or Kafka cannot be reached.
+
+End-to-end latency is the time from the device's timestamp to the database commit. Readings that already
+arrived more than 60 seconds late are left out, because they measure the device's connection and not the
+pipeline. A backlog inside the pipeline does count.
+
+## Replaying dead letters
+
+`replay-dlq` reads the dead-letter topic from where the last run stopped, validates each message again and
+sends the ones that now pass to `telemetry.readings.v1`. What is still invalid is reported and not written
+again. `--dry-run` only reports, `--reason=<reason>` picks one reason, and `--from-beginning` starts over;
+the first two do not move the saved position.
 
 ## Settings
 
@@ -119,13 +137,36 @@ hours, and hours beyond. `from` and `to` default to the last hour. Errors are `a
 | `MQTT_URL`                       | `mqtt://localhost:1883`                                   | ingest, simulator            |
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | unset                                                     | ingest, simulator            |
 | `MQTT_CLIENT_ID`                 | `ingest-0` (must be stable per instance)                  | ingest                       |
-| `MQTT_CONNECTIONS`               | `16`                                                      | ingest                       |
+| `MQTT_CONNECTIONS`               | `64`                                                      | ingest                       |
 | `KAFKA_BROKERS`                  | `localhost:9092`                                          | ingest, writer, api, anomaly |
 | `DATABASE_URL`                   | `postgres://telemetry:telemetry@localhost:5432/telemetry` | writer, api, migrate         |
 | `HTTP_PORT`                      | per service, see above                                    | all                          |
 | `LOG_LEVEL`                      | `info`                                                    | all                          |
 | `CORS_ORIGIN`                    | unset (same origin)                                       | api                          |
 | `WRITER_BATCH_SIZE`              | `1000`                                                    | writer                       |
+| `KAFKA_TOPIC_PREFIX`             | empty (tests use it to keep runs apart)                   | everything that uses Kafka   |
+| `KAFKA_REPLICATION_FACTOR`       | `1`                                                       | migrate                      |
+| `SIMULATOR_*`                    | see [Simulator](#simulator)                               | simulator                    |
+
+## Simulator
+
+`run` publishes a fleet until it is stopped. Every flag also exists as an environment variable, for example
+`SIMULATOR_INTERVAL_MS`; flags win.
+
+| Flag                   | Default   | Meaning                                                   |
+| ---------------------- | --------- | --------------------------------------------------------- |
+| `--interval-ms`        | `5000`    | Time between two readings of a device                     |
+| `--rate`               | `1`       | Multiplier for the number of readings                     |
+| `--sites`, `--devices` | `5`, `11` | Sites, and devices per site                               |
+| `--duplicates`         | `0.02`    | Share of messages that are sent twice                     |
+| `--late`               | `0.01`    | Share of messages that are held back and sent late        |
+| `--malformed`          | `0.005`   | Broken messages added on top, as a share                  |
+| `--anomalies`          | `12`      | Injected faults per hour over the whole fleet, 0 for none |
+| `--seed`               | `1`       | The same seed gives the same fleet and the same faults    |
+| `--duration`           | `0`       | Seconds to run, 0 for endless                             |
+
+`burst --messages N --manifest file.json` sends an exactly known set of messages and writes down what has to
+arrive. The end-to-end tests are built on it.
 
 ## Prometheus metrics
 
@@ -145,6 +186,8 @@ hours, and hours beyond. `from` and `to` default to the last hour. Errors are `a
 | `anomaly_readings_processed_total`    | counter   | -                                                   | anomaly   |
 | `anomaly_detected_total`              | counter   | `kind`                                              | anomaly   |
 | `anomaly_processing_duration_seconds` | histogram | -                                                   | anomaly   |
+| `anomaly_invalid_records_total`       | counter   | -                                                   | anomaly   |
+| `anomaly_tracked_devices`             | gauge     | -                                                   | anomaly   |
 | `api_http_request_duration_seconds`   | histogram | `method`, `route`, `status`                         | api       |
 | `api_stream_clients`                  | gauge     | -                                                   | api       |
 | `simulator_messages_published_total`  | counter   | `kind` (`normal`, `duplicate`, `late`, `malformed`) | simulator |
