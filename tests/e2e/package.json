@@ -1,0 +1,23 @@
+{
+  "name": "@etp/e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "author": "Mehdi Rezaei (https://github.com/imehdi79)",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "verify": "tsx src/verify.ts",
+    "chaos": "tsx src/chaos.ts",
+    "bench": "tsx src/bench.ts"
+  },
+  "dependencies": {
+    "@confluentinc/kafka-javascript": "^1.11.1",
+    "@etp/contracts": "workspace:*",
+    "@etp/simulator": "workspace:*",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}
