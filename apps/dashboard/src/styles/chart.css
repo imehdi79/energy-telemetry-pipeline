@@ -1,0 +1,144 @@
+.chart-plot {
+  position: relative;
+  touch-action: pan-y;
+}
+
+.chart-plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.chart-grid {
+  stroke: var(--line);
+}
+
+.chart-axis {
+  stroke: var(--line-strong);
+}
+
+.chart-label {
+  fill: var(--ink-2);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-line {
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart-band {
+  opacity: 0.2;
+}
+
+.chart-crosshair {
+  stroke: var(--ink-2);
+}
+
+.chart-dot {
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.chart-tooltip {
+  position: absolute;
+  z-index: 1;
+  top: 0.5rem;
+  max-width: 17rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: var(--surface);
+  font-size: 0.8125rem;
+  pointer-events: none;
+}
+
+.chart-tooltip p {
+  color: var(--ink-2);
+}
+
+.chart-tooltip small {
+  display: block;
+  padding-left: 1.375rem;
+  color: var(--ink-2);
+  font-size: inherit;
+}
+
+.line-key {
+  display: inline-block;
+  width: 0.875rem;
+  height: 3px;
+  margin-right: 0.5rem;
+  vertical-align: middle;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 1.25rem;
+}
+
+[data-refreshing] {
+  opacity: 0.55;
+}
+
+.chart-table {
+  margin-top: 0.25rem;
+}
+
+.chart-table summary {
+  width: fit-content;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.chart-table-scroll {
+  max-height: 18rem;
+  margin-top: 0.5rem;
+  overflow: auto;
+}
+
+.chart-table caption {
+  padding-bottom: 0.25rem;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  text-align: left;
+}
+
+.chart-table :is(th, td) {
+  padding: 0.1875rem 0.75rem 0.1875rem 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+/* The severity table keeps all its facts on a phone: each row becomes a small block. */
+@media (max-width: 52rem) {
+  .anomaly-table thead {
+    display: none;
+  }
+
+  .anomaly-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.125rem 1rem;
+    padding: 0.75rem 1rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .anomaly-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .anomaly-table :is([data-cell='message'], [data-cell='device']) {
+    grid-column: 1 / -1;
+  }
+
+  .anomaly-table :is([data-cell='value'], [data-cell='expected']) {
+    display: none;
+  }
+}

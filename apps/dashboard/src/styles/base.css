@@ -1,0 +1,176 @@
+/* Control-room practice: grey surroundings, so that colour is left for data and for things that need care. */
+:root {
+  color-scheme: light dark;
+  --plane: #e5eae8;
+  --surface: #f7f9f8;
+  --line: #c9d2cf;
+  --line-strong: #7d8c88;
+  --ink: #16211f;
+  --ink-2: #4a5855;
+  --accent: #0c5c64;
+  --accent-ink: #ffffff;
+  --selected: #d3dfdd;
+  --series-grid: #257de0;
+  --series-heat: #f47230;
+  --series-ev: #00b894;
+  --series-solar: #f2a600;
+  --series-other: #94a29e;
+  --info: #4a6fa5;
+  --warning: #c27400;
+  --critical: #c32c2d;
+  --good: #1c7f3b;
+  --notice: #f3e2b3;
+  --notice-ink: #3a2c05;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --plane: #192124;
+    --surface: #212b2e;
+    --line: #36444a;
+    --line-strong: #7c8d92;
+    --ink: #e6edeb;
+    --ink-2: #a5b4b1;
+    --accent: #63bcc4;
+    --accent-ink: #0d1a1c;
+    --selected: #33454a;
+    --series-grid: #338ced;
+    --series-heat: #e76624;
+    --series-ev: #00a888;
+    --series-solar: #d28e05;
+    --series-other: #73837f;
+    --info: #86a9da;
+    --warning: #f0a52a;
+    --critical: #f0696a;
+    --good: #4cb96b;
+    --notice: #453a1c;
+    --notice-ink: #f3e4bb;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--plane);
+  color: var(--ink);
+  font:
+    400 0.9375rem/1.5 'Archivo Variable',
+    system-ui,
+    sans-serif;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+h1 {
+  font-size: 1.75rem;
+  font-weight: 640;
+  font-stretch: 112%;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+h1:focus {
+  outline: none;
+}
+
+h2,
+h3 {
+  font-size: 1.0625rem;
+  font-weight: 620;
+  line-height: 1.3;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th {
+  font-weight: 500;
+  text-align: left;
+}
+
+.number {
+  text-align: right;
+}
+
+table,
+dd,
+.facts,
+.metric-latest,
+.chart-tooltip,
+.connection {
+  font-variant-numeric: tabular-nums;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

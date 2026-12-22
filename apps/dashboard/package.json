@@ -1,0 +1,37 @@
+{
+  "name": "@etp/dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Web dashboard for the energy telemetry pipeline.",
+  "license": "MIT",
+  "author": "Mehdi Rezaei (https://github.com/imehdi79)",
+  "scripts": {
+    "dev": "vite",
+    "dev:demo": "VITE_DEMO=1 vite",
+    "build": "vite build",
+    "build:demo": "VITE_DEMO=1 vite build --outDir dist-demo/dist",
+    "preview": "vite preview",
+    "preview:demo": "vite preview --outDir dist-demo/dist --port 4173 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@etp/contracts": "workspace:*",
+    "@etp/devices": "workspace:*",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@tanstack/react-query": "^5.108.9",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "vite": "^8.4.5"
+  }
+}
