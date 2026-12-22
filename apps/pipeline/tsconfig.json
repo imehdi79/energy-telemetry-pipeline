@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "lib": ["ES2024"],
+    "experimentalDecorators": true,
+    // Only the OpenAPI document needs this: it finds the parameters of a method through it.
+    "emitDecoratorMetadata": true
+  },
+  "include": ["src", "test"]
+}
