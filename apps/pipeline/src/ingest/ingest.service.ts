@@ -14,7 +14,7 @@ import type { IngestMetrics } from './ingest-metrics.js';
 import { MqttConnection } from './mqtt-connection.js';
 import { validateMessage } from './validate-message.js';
 
-const BACKOFF = { initialMs: 200, maxMs: 10_000 };
+const BACKOFF = { initialMs: 200, maxMs: 2_000 };
 /** On shutdown, how long messages in flight may go on trying to reach Kafka. */
 const DRAIN_TIMEOUT_MS = 8_000;
 

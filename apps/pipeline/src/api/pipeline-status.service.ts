@@ -3,7 +3,6 @@ import type { PipelineStatusDto } from '@etp/contracts';
 import { SingleFlightCache } from '../common/single-flight-cache.js';
 import { KafkaMonitor } from '../kafka/kafka-monitor.js';
 import { lagOf } from '../kafka/lag.js';
-import { CONSUMER_GROUPS } from '../kafka/names.js';
 import type { KafkaNames } from '../kafka/names.js';
 import { KAFKA_NAMES } from '../operations/tokens.js';
 import { TelemetryRepository } from './telemetry.repository.js';
@@ -29,7 +28,7 @@ export class PipelineStatusService {
     const { topics } = this.names;
     const [writer, positions, deadLetters] = await Promise.all([
       this.repository.writerStatus(),
-      this.monitor.positions(this.names.group(CONSUMER_GROUPS.writer), topics.readings),
+      this.monitor.positions(topics.readings),
       this.monitor.messageCount(topics.deadLetter),
     ]);
     return {

@@ -7,18 +7,18 @@ export interface PartitionPosition {
 }
 
 /**
- * Where a group stands in each partition. Without a commit (reported as a negative offset), or when
+ * Where a group stands in each partition. Without a commit (a negative or empty offset), or when
  * retention has overtaken the commit, it stands at the oldest message that is left.
  */
 export function partitionPositions(
-  watermarks: readonly { partition: number; low: string; high: string }[],
-  committed: readonly { partition: number; offset: string }[],
+  watermarks: readonly { partition: number; low: number; high: number }[],
+  committed: readonly { partition: number; offset?: number | null }[],
 ): PartitionPosition[] {
-  const offsets = new Map(committed.map(({ partition, offset }) => [partition, Number(offset)]));
+  const offsets = new Map(committed.map(({ partition, offset }) => [partition, offset ?? -1]));
   return watermarks.map(({ partition, low, high }) => ({
     partition,
-    position: Math.max(offsets.get(partition) ?? -1, Number(low)),
-    end: Number(high),
+    position: Math.max(offsets.get(partition) ?? -1, low),
+    end: high,
   }));
 }
 

@@ -14,7 +14,7 @@ import { KAFKA, KAFKA_NAMES, LOGGER } from '../../operations/tokens.js';
 import { PipelineStatusService } from '../pipeline-status.service.js';
 import { StreamHub } from './stream-hub.js';
 
-const BACKOFF = { initialMs: 500, maxMs: 10_000 };
+const BACKOFF = { initialMs: 500, maxMs: 2_000 };
 
 /** Reads new events from Kafka and hands them to the stream clients. */
 @Injectable()

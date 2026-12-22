@@ -6,7 +6,7 @@ import type { Logger } from '../common/logger.js';
 import { createKafka } from '../kafka/client.js';
 import { EventPublisher } from '../kafka/event-publisher.js';
 import { KafkaMonitor } from '../kafka/kafka-monitor.js';
-import { kafkaNames } from '../kafka/names.js';
+import { CONSUMER_GROUPS, kafkaNames } from '../kafka/names.js';
 import { HealthRegistry } from './health-registry.js';
 import { OperationsController } from './operations.controller.js';
 import { CONFIG, KAFKA, KAFKA_NAMES, LOGGER } from './tokens.js';
@@ -28,7 +28,10 @@ export class RuntimeModule {
       { provide: Registry, useValue: registry },
       { provide: HealthRegistry, useValue: new HealthRegistry() },
       { provide: EventPublisher, useValue: new EventPublisher(kafka, names, logger) },
-      { provide: KafkaMonitor, useValue: new KafkaMonitor(kafka, names) },
+      {
+        provide: KafkaMonitor,
+        useValue: new KafkaMonitor(config, names, names.group(CONSUMER_GROUPS.writer)),
+      },
     ];
     return {
       module: RuntimeModule,

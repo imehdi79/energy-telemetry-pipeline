@@ -49,7 +49,7 @@ export async function createEnvironment() {
   const names = kafkaNames(env.KAFKA_TOPIC_PREFIX);
   const kafka = createKafka(loadConfig(writerConfigSchema, env), 'test', logger);
   const publisher = new EventPublisher(kafka, names, logger);
-  const monitor = new KafkaMonitor(kafka, names);
+  const monitor = new KafkaMonitor(loadConfig(writerConfigSchema, env), names, names.group('writer'));
   const pool = new pg.Pool({ connectionString: env.DATABASE_URL, max: 2 });
   // Dropping the database below ends the idle connections, which the pool reports as an error.
   pool.on('error', () => undefined);

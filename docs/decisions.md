@@ -65,3 +65,19 @@ same validation again. Logs would tell us that something was wrong, but not let 
 The hosted dashboard runs the simulator's device models in the browser. It costs nothing, cannot be
 overloaded and is always up, and it says plainly what it is. The real pipeline runs with one command locally
 and is tested in CI on Docker Compose and on Kubernetes.
+
+## 9. No admin client in long-running services
+
+Lag and readiness need offsets and metadata. Asking through the Kafka admin client looked natural, until the
+chaos test killed a real broker: librdkafka 2.16 aborts the whole process when an admin request for group
+offsets is cut off at the wrong moment. The services now ask through a consumer that never subscribes, which
+uses other code. Only `migrate` still has an admin client.
+
+Cost: a few more lines, and a reason to run the chaos test against the real broker and not a stand-in.
+
+## 10. After a broker restart, part of the topic is read again
+
+`writer` keeps storing what it has already fetched when Kafka goes away, but it cannot commit. Once Kafka is
+back, reading starts at the last commit, so everything since then arrives twice and is skipped by the primary
+key. Holding back the inserts until Kafka answers would avoid that, and would make the database wait for a
+system it does not need.

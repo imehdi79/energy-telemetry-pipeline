@@ -68,7 +68,7 @@ export class EventPublisher {
 
   private async open(): Promise<KafkaJS.Producer> {
     const producer = this.kafka.producer({
-      kafkaJS: { idempotent: true, acks: -1, allowAutoTopicCreation: false },
+      kafkaJS: { idempotent: true, acks: -1, allowAutoTopicCreation: false, metadataMaxAge: 30_000 },
       // Waiting a few milliseconds lets messages from many MQTT connections share one request.
       'linger.ms': 5,
       retries: 10,

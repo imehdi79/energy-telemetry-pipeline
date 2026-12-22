@@ -86,16 +86,18 @@ describe('SingleFlightCache', () => {
 describe('partitionPositions', () => {
   it('starts at the oldest message without a commit or after retention has overtaken it', () => {
     const watermarks = [
-      { partition: 0, low: '0', high: '10' },
-      { partition: 1, low: '5', high: '10' },
-      { partition: 2, low: '5', high: '10' },
+      { partition: 0, low: 0, high: 10 },
+      { partition: 1, low: 5, high: 10 },
+      { partition: 2, low: 5, high: 10 },
+      { partition: 3, low: 0, high: 10 },
     ];
     const committed = [
-      { partition: 0, offset: '7' },
-      { partition: 1, offset: '-1001' },
-      { partition: 2, offset: '3' },
+      { partition: 0, offset: 7 },
+      { partition: 1, offset: -1001 },
+      { partition: 2, offset: 3 },
+      { partition: 3, offset: null },
     ];
-    expect(partitionPositions(watermarks, committed).map(lagOf)).toEqual([3, 5, 5]);
+    expect(partitionPositions(watermarks, committed).map(lagOf)).toEqual([3, 5, 5, 10]);
   });
 });
 

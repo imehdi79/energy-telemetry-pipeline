@@ -19,7 +19,7 @@ import { parseRecords } from '../kafka/parse-records.js';
 import { createWriterMetrics } from './writer-metrics.js';
 import type { TopicPartitionLag, WriterMetrics } from './writer-metrics.js';
 
-const BACKOFF = { initialMs: 200, maxMs: 5_000 };
+const BACKOFF = { initialMs: 200, maxMs: 2_000 };
 /**
  * A batch is retried this long, then handed back and read again. In between, the consumer talks to the
  * broker, so a long database outage neither exceeds the poll interval (5 minutes) nor blocks a rebalance.
@@ -177,7 +177,7 @@ export class WriterService implements OnApplicationBootstrap, OnModuleDestroy, O
       const topics = [...new Set(assigned.map(({ topic }) => topic))];
       const lags = await Promise.all(
         topics.map(async (topic) =>
-          (await this.monitor.positions(this.group, topic)).map((entry) => ({
+          (await this.monitor.positions(topic)).map((entry) => ({
             topic,
             partition: entry.partition,
             lag: lagOf(entry),

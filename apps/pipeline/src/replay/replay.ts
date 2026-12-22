@@ -13,7 +13,7 @@ import type { ReplayOptions } from './replay-options.js';
 import { reprocess } from './reprocess.js';
 
 const IDLE_TIMEOUT_MS = 60_000;
-const PUBLISH_RETRY = { initialMs: 200, maxMs: 5_000, budgetMs: 30_000 };
+const PUBLISH_RETRY = { initialMs: 200, maxMs: 2_000, budgetMs: 30_000 };
 
 export interface ReplayReport {
   read: number;
@@ -42,12 +42,12 @@ export async function replayDeadLetters(
   const commit = !options.dryRun && options.reason === undefined;
   const report: ReplayReport = { read: 0, accepted: 0, stillInvalid: {}, filteredOut: 0, unreadable: 0 };
 
-  const monitor = new KafkaMonitor(kafka, names);
+  const monitor = new KafkaMonitor(config, names, groupId);
   const publisher = new EventPublisher(kafka, names, logger);
   try {
     const positions = options.fromBeginning
       ? await monitor.watermarks(topic)
-      : await monitor.positions(groupId, topic);
+      : await monitor.positions(topic);
     const pending = positions.filter(({ position, end }) => position < end);
     if (pending.length === 0) return report;
 

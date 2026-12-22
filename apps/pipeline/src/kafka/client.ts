@@ -2,6 +2,12 @@ import { KafkaJS } from '@confluentinc/kafka-javascript';
 import type { KafkaConfig } from '../common/config.js';
 import type { Logger } from '../common/logger.js';
 
+/**
+ * Waiting times grow after every failed attempt, by default up to 30 seconds in this package. A broker that
+ * has restarted should be noticed within about a second.
+ */
+export const CONNECTION_BACKOFF = { initialMs: 100, maxMs: 1_000 };
+
 const REPEAT_WARNING_AFTER_MS = 30_000;
 
 /** While a broker is away the client reports it several times per second. One line now and then is enough. */
@@ -30,8 +36,13 @@ export function createKafka(config: Pick<KafkaConfig, 'KAFKA_BROKERS'>, clientId
       brokers: config.KAFKA_BROKERS,
       logger: new KafkaLogger(logger),
       connectionTimeout: 5_000,
-      // One attempt per connect(): the callers have their own loop, which a shutdown can end.
-      retry: { retries: 0 },
+      retry: {
+        // One attempt per connect(): the callers have their own loop, which a shutdown can end.
+        retries: 0,
+        // For reconnects and repeated requests, metadata lookups included.
+        initialRetryTime: CONNECTION_BACKOFF.initialMs,
+        maxRetryTime: CONNECTION_BACKOFF.maxMs,
+      },
     },
   });
 }

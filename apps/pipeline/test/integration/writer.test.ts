@@ -40,9 +40,7 @@ describeIntegration('writer', () => {
     vi.waitFor(async () => {
       const { names, monitor } = environment;
       const positions = await Promise.all(
-        [names.topics.readings, names.topics.anomalies].map((topic) =>
-          monitor.positions(names.group('writer'), topic),
-        ),
+        [names.topics.readings, names.topics.anomalies].map((topic) => monitor.positions(topic)),
       );
       expect(positions.flat().every(({ position, end }) => position === end)).toBe(true);
     }, PATIENCE);
