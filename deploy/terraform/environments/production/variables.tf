@@ -9,7 +9,7 @@ variable "image_tag" {
 
   validation {
     condition     = var.image_tag != "latest" && var.image_tag != ""
-    error_message = "Pin a release such as 1.1.0, so that a rollback has something to go back to."
+    error_message = "Pin a release such as 1.1.1, so that a rollback has something to go back to."
   }
 }
 

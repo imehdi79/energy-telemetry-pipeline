@@ -15,7 +15,7 @@ password, and restores a backup. HTTPS and the certificate are not part of that.
 providers. CI never applies `environments/production`, and nothing here claims that a production deployment
 is running.
 
-The images have to be in the registry first: pushing a tag such as `v1.1.0` runs the release workflow. New
+The images have to be in the registry first: pushing a tag such as `v1.1.1` runs the release workflow. New
 packages on ghcr.io are private, so make the four images public once, or set `image.pullSecrets`.
 
 ## To a server that already runs k3s
@@ -37,7 +37,7 @@ Or with Helm alone:
 ```bash
 helm upgrade --install telemetry deploy/helm/telemetry \
   --namespace telemetry --create-namespace --wait --timeout 15m \
-  --set image.tag=1.1.0 \
+  --set image.tag=1.1.1 \
   --set ingress.enabled=true,ingress.host=telemetry.example.com \
   --set ingress.tls.enabled=true,ingress.tls.clusterIssuer=letsencrypt \
   --set networkPolicy.enabled=true

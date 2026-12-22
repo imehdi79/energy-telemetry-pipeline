@@ -5,7 +5,7 @@ mock_provider "cloudflare" {}
 
 variables {
   host      = "telemetry.example.com"
-  image_tag = "1.1.0"
+  image_tag = "1.1.1"
 }
 
 run "the_dashboard_is_protected" {
