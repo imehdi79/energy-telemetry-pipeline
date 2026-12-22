@@ -8,7 +8,7 @@
  *
  *   CHAOS_KILL_CMD, CHAOS_START_CMD  shell commands; $SERVICE is the service. Default: Docker Compose
  *   CHAOS_RATE                       messages per second, default 300
- *   CHAOS_SECONDS                    length of one scenario, default 60
+ *   CHAOS_SECONDS                    length of one scenario, default 60; Kafka gets 2.5 times as long
  */
 import { planBurst, sendBurst } from '@etp/simulator';
 import type { BurstPlan } from '@etp/simulator';
@@ -31,14 +31,19 @@ const SERVICES = ['writer', 'ingest', 'kafka'];
 /** Parts of the scenario after which a round starts. */
 const ROUNDS_AT = [0.15, 0.6];
 const KILLS_PER_ROUND = 2;
+/**
+ * A broker starts in about 10 seconds, and then the consumer group waits up to 10 more for members it still
+ * believes in. All four kills have to fit into the time in which messages arrive.
+ */
+const LENGTH_FACTOR: Record<string, number> = { kafka: 2.5 };
 const DOWN_MS = 3_000;
 const LEAD_MS = 1_000;
 
-function plan(runId: string): BurstPlan {
+function plan(runId: string, seconds: number): BurstPlan {
   const fromMs = Date.now() + LEAD_MS;
   return planBurst({
     runId,
-    messages: Math.round(RATE * SECONDS),
+    messages: Math.round(RATE * seconds),
     // No deliberate duplicates: every one that is skipped comes from a repeated delivery.
     duplicates: 0,
     malformed: 0.01,
@@ -46,7 +51,7 @@ function plan(runId: string): BurstPlan {
     devicesPerSite: 11,
     seed: 1,
     fromMs,
-    toMs: fromMs + SECONDS * 1000,
+    toMs: fromMs + seconds * 1000,
   });
 }
 
@@ -67,7 +72,8 @@ async function killAndRestart(service: string, database: Database, { manifest }:
 
 async function runScenario(service: string, database: Database): Promise<void> {
   const runId = newRunId();
-  const burst = plan(runId);
+  const seconds = SECONDS * (LENGTH_FACTOR[service] ?? 1);
+  const burst = plan(runId, seconds);
   const { manifest } = burst;
   const checks = new Checks(`Kill ${service} while ${RATE} messages/s arrive (run ${runId})`);
   const before = await database.totals();
@@ -76,7 +82,7 @@ async function runScenario(service: string, database: Database): Promise<void> {
   let killedUnderLoad = 0;
   const disturb = async () => {
     for (const share of ROUNDS_AT) {
-      const dueMs = manifest.options.fromMs + share * SECONDS * 1000;
+      const dueMs = manifest.options.fromMs + share * seconds * 1000;
       await sleep(Math.max(0, dueMs - Date.now()));
       for (let kill = 0; kill < KILLS_PER_ROUND; kill++) {
         if (Date.now() < manifest.options.toMs) killedUnderLoad++;
