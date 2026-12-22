@@ -1,0 +1,21 @@
+{
+  "name": "@etp/devices",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "author": "Mehdi Rezaei (https://github.com/imehdi79)",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@etp/contracts": "workspace:*"
+  }
+}
