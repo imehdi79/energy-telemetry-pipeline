@@ -1,0 +1,9 @@
+packages:
+  - packages/*
+  - apps/*
+  - tests/e2e
+
+onlyBuiltDependencies:
+  - '@confluentinc/kafka-javascript'
+  - esbuild
+  - '@swc/core'
