@@ -107,4 +107,9 @@ jobs:
         run: |
           echo "$GITHUB_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           helm package deploy/helm/telemetry --version "$VERSION" --app-version "$VERSION" --destination "$RUNNER_TEMP"
-          helm push "$RUNNER_TEMP/telemetry-$VERSION.tgz" "oci://$REGISTRY/charts"
+          # ghcr.io sometimes does not find a manifest right after it was uploaded. Pushing again is harmless.
+          for attempt in 1 2 3 4 5; do
+            if helm push "$RUNNER_TEMP/telemetry-$VERSION.tgz" "oci://$REGISTRY/charts"; then exit 0; fi
+            sleep $((attempt * 5))
+          done
+          exit 1
