@@ -43,7 +43,7 @@ services:
     mem_limit: 256m
 
   kafka:
-    image: apache/kafka:4.3.1
+    image: apache/kafka:4.4.0
     restart: unless-stopped
     ports: ['127.0.0.1:9094:9094']
     environment:
@@ -220,7 +220,7 @@ services:
     mem_limit: 384m
 
   grafana:
-    image: grafana/grafana:13.4.0
+    image: grafana/grafana:13.4.1
     restart: unless-stopped
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: 'true'
